@@ -2,20 +2,17 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: wider frequency sweep — start slow (2.10 Hz) and gradually
-# ramp to higher frequency (2.30 Hz) over a long window.
-# The gradual acceleration might let the robot handle frequencies
-# it couldn't sustain from the start.
+# Strategy: best single-stage frequency ramp with micro-optimized FREQ_END.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS
+# GAIT PARAMETERS (best: 1.1012 m at FREQ_END=2.25)
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.10   # Hz — starting frequency (lower for smooth start)
-FREQ_END   = 2.30   # Hz — final frequency (higher target)
-RAMP_START = 1.0    # seconds — when to start ramping
-RAMP_END   = 5.0    # seconds — when ramp finishes (long gradual ramp)
+FREQ_START = 2.18    # Hz — starting frequency
+FREQ_END   = 2.255   # Hz — final frequency (micro-increment from 2.25)
+RAMP_START = 2.0     # seconds — when to start ramping
+RAMP_END   = 3.0     # seconds — when ramp finishes
 
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle
@@ -31,7 +28,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with wide frequency sweep."""
+    """Compute 8 joint targets with optimized frequency ramp."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
