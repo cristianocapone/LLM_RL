@@ -16,11 +16,15 @@ FREQ_END   = 2.25   # Hz — final frequency (optimized)
 RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
 
+# Initial phase offset: shifts which part of the gait cycle the robot starts in.
+# At 0.0, legs start at neutral. Non-zero gives a "launch angle" for stronger first step.
+PHASE_OFFSET = 0.05  # seconds of phase lead (≈39° at 2.18 Hz)
+
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.12   # rad — extra knee bend (more crouched for stronger push-off)
+KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
@@ -39,14 +43,17 @@ def get_action(time, sensor_data):
     # Three regions: constant at FREQ_START, linear ramp, constant at FREQ_END
     TWO_PI = 2 * np.pi
 
-    if time <= RAMP_START:
+    # Shift time by phase offset to start at non-zero phase
+    t = time + PHASE_OFFSET
+
+    if t <= RAMP_START:
         # Constant frequency region
-        phase_base = TWO_PI * FREQ_START * time
-    elif time <= RAMP_END:
+        phase_base = TWO_PI * FREQ_START * t
+    elif t <= RAMP_END:
         # Phase up to ramp start
         phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
         # Ramp region: linear interpolation from FREQ_START to FREQ_END
-        dt = time - RAMP_START
+        dt = t - RAMP_START
         ramp_dur = RAMP_END - RAMP_START
         # Integral of linearly varying freq: f0*dt + (f1-f0)*dt²/(2*ramp_dur)
         phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
@@ -55,7 +62,7 @@ def get_action(time, sensor_data):
         ramp_dur = RAMP_END - RAMP_START
         phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
         # Constant frequency region
-        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
+        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (t - RAMP_END)
 
     targets = np.zeros(8)
 
