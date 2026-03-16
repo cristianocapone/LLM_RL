@@ -2,9 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 121): HIP_AMP 0.249 (barely below baseline 0.250).
-# 0.245 = 1.0701 m with zero drift. 0.250 = 1.1012 with 0.036 drift.
-# Trying 0.249 to find the optimal trade-off. Everything else baseline.
+# Strategy (iteration 122): HIP_AMP 0.251 (barely ABOVE baseline 0.250).
+# Distance function is steeply increasing: 0.245→1.07, 0.249→1.085, 0.250→1.101.
+# Crash boundary is between 0.250 and 0.255. If 0.251 survives, it could beat best!
 
 import numpy as np
 
@@ -18,7 +18,7 @@ RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
 
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
-HIP_AMP   = 0.249   # rad — barely below baseline (0.250)
+HIP_AMP   = 0.251   # rad — barely ABOVE baseline (0.250)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
