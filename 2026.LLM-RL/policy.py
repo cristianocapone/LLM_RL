@@ -14,7 +14,7 @@ HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.08   # rad — extra knee bend during stance (was -0.10)
+KNEE_BIAS = -0.12   # rad — extra knee bend during stance (was -0.10, more bend)
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
