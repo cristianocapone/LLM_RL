@@ -2,10 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 149): phase bump +0.107 (right of 0.105 KEEP).
-# Non-monotonic landscape: 0→1.101, 0.02→1.055, 0.05→1.095.
-# Trying larger bump to search for a resonance peak above baseline.
-# All gait params at baseline.
+# Strategy (iteration 151): phase bump 0.105 + FREQ_END 2.26.
+# Combining the optimal phase bump (1.1181 m) with a tiny frequency
+# boost. The bump reduced drift, so frequency change might work now.
 
 import numpy as np
 
@@ -13,7 +12,7 @@ import numpy as np
 # GAIT PARAMETERS (all baseline)
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz
-FREQ_END   = 2.25   # Hz
+FREQ_END   = 2.26   # Hz — tiny boost (+0.01)
 RAMP_START = 2.0    # seconds
 RAMP_END   = 3.0    # seconds
 
@@ -24,7 +23,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Phase bump at ramp transition
-PHASE_BUMP = 0.106  # rad — one step right of peak (0.105)
+PHASE_BUMP = 0.105  # rad — optimal (resonance peak at 1.1181)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
