@@ -34,7 +34,7 @@ SETTLE_HIP  = 0.30
 SETTLE_KNEE = -0.80
 
 # Blend duration: smoothly transition from settle pose to gait targets
-BLEND_DURATION = 0.3  # seconds
+BLEND_DURATION = 0.1  # seconds (was 0.3, shorter to lose less distance)
 
 
 def get_action(time, sensor_data):
