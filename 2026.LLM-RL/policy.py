@@ -18,7 +18,7 @@ _time = np.load(os.path.join(_dir, 'agent_utils', 'best_time.npy'))
 _dt = _time[1] - _time[0]  # control timestep
 
 # Perturbation: tiny hip boost after ramp
-HIP_BOOST = 0.002  # rad — added to hip targets after t=3.0
+HIP_BOOST = 0.003  # rad — increased from 0.002 (which was KEEP at 1.1342)
 BOOST_START = 3.0   # seconds
 
 # Joint limits
