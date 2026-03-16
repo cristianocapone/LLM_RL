@@ -14,9 +14,9 @@ _ctrl = np.load(os.path.join(_dir, 'agent_utils', 'best_ctrl.npy'))
 _time = np.load(os.path.join(_dir, 'agent_utils', 'best_time.npy'))
 _dt = _time[1] - _time[0]
 
-HIP_BOOST  = 0.002   # rad — proven KEEP
-KNEE_BOOST = 0.0015  # rad — increased knee (0.001 was KEEP)
-BOOST_START = 3.0    # after ramp (t=2.0 was worse)
+REAR_HIP_BOOST  = 0.003  # rad — rear legs only, more aggressive
+REAR_KNEE_BOOST = 0.002  # rad — rear legs only
+BOOST_START = 3.0
 
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
@@ -28,9 +28,10 @@ def get_action(time, sensor_data):
     targets = _ctrl[idx].copy()
 
     if time > BOOST_START:
-        for leg in range(4):
-            targets[leg * 2] += HIP_BOOST      # hip: push forward
-            targets[leg * 2 + 1] += KNEE_BOOST  # knee: extend slightly
+        # Boost ONLY rear legs (RL=leg2, RR=leg3)
+        for leg in [2, 3]:
+            targets[leg * 2] += REAR_HIP_BOOST
+            targets[leg * 2 + 1] += REAR_KNEE_BOOST
 
     for leg in range(4):
         targets[leg * 2]     = np.clip(targets[leg * 2],     HIP_MIN,  HIP_MAX)
