@@ -2,31 +2,30 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 129): KNEE_PHASE_OFFSET opposite direction.
-# Change from -pi/2 (-1.5708) to -1.56 (+0.011 rad shift).
-# This slightly advances the knee extension relative to hip.
+# Strategy (iteration 130): correlated multi-parameter perturbation.
+# Simultaneous tiny shifts in HIP_AMP(-0.002), FREQ_END(+0.003),
+# RAMP_END(-0.1). These 3 changes together might find a correlated
+# optimum that single-parameter sweeps miss.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS (all baseline except KNEE_PHASE_OFFSET)
+# GAIT PARAMETERS (3 tiny simultaneous changes)
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz
-FREQ_END   = 2.25   # Hz
-RAMP_START = 2.0    # seconds
-RAMP_END   = 3.0    # seconds
+FREQ_START = 2.18    # Hz — baseline
+FREQ_END   = 2.253   # Hz — +0.003
+RAMP_START = 2.0     # seconds — baseline
+RAMP_END   = 2.9     # seconds — -0.1 (slightly faster ramp)
 
-HIP_INIT  = 0.30    # rad
-KNEE_INIT = -0.77   # rad
-HIP_AMP   = 0.25    # rad
-KNEE_AMP  = 0.20    # rad
-KNEE_BIAS = -0.10   # rad
+HIP_INIT  = 0.30     # rad — baseline
+KNEE_INIT = -0.77    # rad — baseline
+HIP_AMP   = 0.248    # rad — -0.002 (pull back from stability edge)
+KNEE_AMP  = 0.20     # rad — baseline
+KNEE_BIAS = -0.10    # rad — baseline
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
-
-# Slightly adjusted knee timing (baseline: -pi/2 = -1.5708)
-KNEE_PHASE_OFFSET = -1.56  # +0.011 rad from baseline (-pi/2 = -1.5708)
+KNEE_PHASE_OFFSET = -np.pi / 2
 
 # Joint limits
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
@@ -34,7 +33,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with micro-adjusted knee timing."""
+    """Compute 8 joint targets with correlated perturbation."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
