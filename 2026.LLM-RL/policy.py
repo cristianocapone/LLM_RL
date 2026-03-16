@@ -11,7 +11,7 @@ import numpy as np
 # ─────────────────────────────────────────────────────────────
 GAIT_FREQ = 2.17    # Hz — step frequency (best found)
 HIP_INIT  = 0.30    # rad — base hip angle
-KNEE_INIT = -0.755  # rad — base knee angle (fine-tuning between -0.77 and -0.74)
+KNEE_INIT = -0.775  # rad — base knee angle (between -0.77 and -0.78)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
