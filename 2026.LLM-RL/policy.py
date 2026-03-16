@@ -2,67 +2,70 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 114): slow forward lean drift.
-# HIP_INIT gradually increases over the 8 seconds (0.30 → 0.34).
-# As the robot builds momentum, a slight forward lean adds more push.
-# The change rate (0.005 rad/s) is very gradual to avoid transients.
-# All base gait params at proven baseline. No feedback control.
+# Strategy (iteration 115): FREQ_START 2.18 → 2.19 (+0.01 Hz).
+# Minimal frequency change to shift phase alignment of gait relative
+# to natural body dynamics. Could change resonance interaction.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS (all at proven baseline)
+# GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz
-FREQ_END   = 2.25   # Hz
-RAMP_START = 2.0    # seconds
-RAMP_END   = 3.0    # seconds
+FREQ_START = 2.19   # Hz — tiny increase (+0.01 from baseline 2.18)
+FREQ_END   = 2.25   # Hz — final frequency (optimized)
+RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
+RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
 
-HIP_INIT_START = 0.30   # rad — starting hip center
-HIP_INIT_RATE  = 0.005  # rad/s — gradual forward lean (0.30 → 0.34 over 8s)
+HIP_INIT  = 0.30    # rad — base hip angle
+KNEE_INIT = -0.77   # rad — base knee angle (optimized)
+HIP_AMP   = 0.25    # rad — hip swing amplitude
+KNEE_AMP  = 0.20    # rad — knee flex amplitude
+KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
-KNEE_INIT = -0.77   # rad
-HIP_AMP   = 0.25    # rad
-KNEE_AMP  = 0.20    # rad
-KNEE_BIAS = -0.10   # rad
+# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
+PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
 
-# Trot pattern
-PHASE = np.array([0.0, np.pi, np.pi, 0.0])
+# Knee peaks slightly after hip
 KNEE_PHASE_OFFSET = -np.pi / 2
 
-# Joint limits
+# Joint limits (from dog.xml)
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with gradually increasing forward lean."""
+    """Compute 8 joint targets with delayed frequency ramp."""
+    # Compute phase by integrating the time-varying frequency
+    # Three regions: constant at FREQ_START, linear ramp, constant at FREQ_END
     TWO_PI = 2 * np.pi
 
-    # ── Phase computation (frequency ramp) ──
     if time <= RAMP_START:
+        # Constant frequency region
         phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
+        # Phase up to ramp start
         phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
+        # Ramp region: linear interpolation from FREQ_START to FREQ_END
         dt = time - RAMP_START
         ramp_dur = RAMP_END - RAMP_START
+        # Integral of linearly varying freq: f0*dt + (f1-f0)*dt²/(2*ramp_dur)
         phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
     else:
+        # Phase up to ramp end
         ramp_dur = RAMP_END - RAMP_START
         phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
+        # Constant frequency region
         phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
-
-    # Gradually increasing forward lean
-    hip_init = HIP_INIT_START + HIP_INIT_RATE * time
 
     targets = np.zeros(8)
 
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        hip_target  = hip_init + HIP_AMP * np.sin(phi)
+        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
+        # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
 
