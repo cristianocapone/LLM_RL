@@ -2,30 +2,33 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 127): combined micro-perturbation.
-# HIP_AMP 0.2495 (-0.0005) + FREQ_END 2.255 (+0.005).
-# Less amplitude (slightly below stability edge) + slightly more speed.
-# Two changes that partially offset: less stride but more strides.
+# Strategy (iteration 128): KNEE_PHASE_OFFSET micro-adjust.
+# Change from -pi/2 (-1.5708) to -1.58 (-0.009 rad shift).
+# This very slightly delays the knee extension relative to hip,
+# which might improve ground contact timing.
+# All other params at baseline.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS
+# GAIT PARAMETERS (all baseline except KNEE_PHASE_OFFSET)
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18    # Hz — baseline
-FREQ_END   = 2.255   # Hz — tiny increase (+0.005)
-RAMP_START = 2.0     # seconds — baseline
-RAMP_END   = 3.0     # seconds — baseline
+FREQ_START = 2.18   # Hz
+FREQ_END   = 2.25   # Hz
+RAMP_START = 2.0    # seconds
+RAMP_END   = 3.0    # seconds
 
-HIP_INIT  = 0.30     # rad — baseline
-KNEE_INIT = -0.77    # rad — baseline
-HIP_AMP   = 0.2495   # rad — barely below baseline (-0.0005)
-KNEE_AMP  = 0.20     # rad — baseline
-KNEE_BIAS = -0.10    # rad — baseline
+HIP_INIT  = 0.30    # rad
+KNEE_INIT = -0.77   # rad
+HIP_AMP   = 0.25    # rad
+KNEE_AMP  = 0.20    # rad
+KNEE_BIAS = -0.10   # rad
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
-KNEE_PHASE_OFFSET = -np.pi / 2
+
+# Slightly adjusted knee timing (baseline: -pi/2 = -1.5708)
+KNEE_PHASE_OFFSET = -1.58  # -0.009 rad from baseline
 
 # Joint limits
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
@@ -33,7 +36,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with combined micro-perturbation."""
+    """Compute 8 joint targets with micro-adjusted knee timing."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
