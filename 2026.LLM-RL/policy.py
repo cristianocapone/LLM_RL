@@ -2,16 +2,17 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 116): FREQ_START 2.18 → 2.17 (-0.01 Hz).
-# Try the opposite direction from iter 115. Maybe lower starting
-# frequency improves phase alignment with natural dynamics.
+# Strategy (iteration 117): knee at 1x frequency (was 2x).
+# Change knee from sin(2*phi) to sin(phi). This means the knee does
+# one cycle per stride: flexes during swing, extends during stance.
+# More natural coordination than the 2x default.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.17   # Hz — tiny decrease (-0.01 from baseline 2.18)
+FREQ_START = 2.18   # Hz — baseline
 FREQ_END   = 2.25   # Hz — final frequency (optimized)
 RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
@@ -63,7 +64,8 @@ def get_action(time, sensor_data):
         phi = phase_base + PHASE[leg]
 
         hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
-        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+        # Knee at 1x frequency: flexes during swing, extends during stance
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(phi + KNEE_PHASE_OFFSET)
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
