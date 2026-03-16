@@ -25,7 +25,7 @@ KNEE_BIAS = -0.10   # rad
 
 # Double phase bumps
 START_BUMP = 0.105  # rad — at ramp start (proven KEEP)
-END_BUMP   = 0.02   # rad — small bump at ramp end
+END_BUMP   = -0.02  # rad — small NEGATIVE bump at ramp end
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
