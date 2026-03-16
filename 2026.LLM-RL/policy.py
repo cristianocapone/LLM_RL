@@ -2,9 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 105): two micro-changes from baseline.
-# KNEE_BIAS -0.10 → -0.11 (small extra knee bend, less drift than -0.12)
-# FREQ_END 2.25 → 2.26 (tiny frequency boost for extra strides)
+# Strategy (iteration 106): toe-off push.
+# Add an extra knee extension at the end of stance phase (when hip is
+# near maximum backward angle). This mimics the "toe-off" push that
+# animals use for extra propulsion. All base params at proven values.
 
 import numpy as np
 
@@ -12,7 +13,7 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (proven)
-FREQ_END   = 2.26   # Hz — tiny boost (was 2.25)
+FREQ_END   = 2.25   # Hz — final frequency (proven)
 RAMP_START = 2.0    # seconds — proven ramp timing
 RAMP_END   = 3.0    # seconds — proven ramp timing
 
@@ -20,7 +21,12 @@ HIP_INIT  = 0.30    # rad — base hip angle (proven)
 KNEE_INIT = -0.77   # rad — base knee angle (proven)
 HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude (proven)
-KNEE_BIAS = -0.11   # rad — slight extra knee bend (was -0.10)
+KNEE_BIAS = -0.10   # rad — extra knee bend during stance (proven)
+
+# Toe-off parameters
+# When sin(phi) < TOE_OFF_THRESHOLD, apply extra knee extension
+TOE_OFF_THRESHOLD = -0.7   # near end of backward push
+TOE_OFF_BOOST     = 0.05   # rad — extra knee extension (less negative)
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -34,7 +40,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with micro-optimized params."""
+    """Compute 8 joint targets with toe-off push during late stance."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
@@ -55,7 +61,13 @@ def get_action(time, sensor_data):
         phi = phase_base + PHASE[leg]
 
         hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+
+        # Base knee motion
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+
+        # Toe-off: extra knee extension when hip is in late stance phase
+        if np.sin(phi) < TOE_OFF_THRESHOLD:
+            knee_target += TOE_OFF_BOOST  # extend knee (less negative)
 
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
