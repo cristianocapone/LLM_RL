@@ -15,8 +15,8 @@ _time = np.load(os.path.join(_dir, 'agent_utils', 'best_time.npy'))
 _dt = _time[1] - _time[0]
 
 HIP_BOOST  = 0.002  # rad — proven KEEP
-KNEE_BOOST = 0.001  # rad — tiny knee extension boost (less negative = more extended)
-BOOST_START = 3.0
+KNEE_BOOST = 0.001  # rad — proven KEEP
+BOOST_START = 2.0   # start boost earlier (during ramp instead of after)
 
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
