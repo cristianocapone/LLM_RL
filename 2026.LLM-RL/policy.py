@@ -9,12 +9,12 @@ import numpy as np
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-GAIT_FREQ = 2.19    # Hz — step frequency (pushing higher)
+GAIT_FREQ = 2.18    # Hz — step frequency (optimized)
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.10   # rad — extra knee bend during stance
+KNEE_BIAS = -0.08   # rad — extra knee bend during stance (was -0.10)
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
