@@ -2,16 +2,18 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: optimized sinusoidal trot with smooth startup ramp and
-# time-varying frequency (2.15→2.20 Hz) to build momentum gradually.
+# Strategy: optimized sinusoidal trot. Starts at 2.18 Hz (proven stable),
+# then ramps to 2.22 Hz after 2 seconds when robot has momentum.
+# Phase is computed via frequency integration for smooth transitions.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.15   # Hz — starting frequency
-FREQ_END   = 2.20   # Hz — final frequency (reached at RAMP_END)
+FREQ_START = 2.18   # Hz — starting frequency (our best constant freq)
+FREQ_END   = 2.22   # Hz — final frequency
+RAMP_START = 2.0    # seconds — when to start ramping frequency
 RAMP_END   = 4.0    # seconds — when frequency reaches FREQ_END
 
 HIP_INIT  = 0.30    # rad — base hip angle
@@ -30,40 +32,38 @@ KNEE_PHASE_OFFSET = -np.pi / 2
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
-# Smooth amplitude startup over first 0.5s
-AMP_RAMP_DURATION = 0.5  # seconds
-
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with time-varying frequency and startup ramp.
+    """Compute 8 joint targets with delayed frequency ramp."""
+    # Compute phase by integrating the time-varying frequency
+    # Three regions: constant at FREQ_START, linear ramp, constant at FREQ_END
+    TWO_PI = 2 * np.pi
 
-    The frequency linearly increases from FREQ_START to FREQ_END over RAMP_END seconds.
-    The amplitude ramps from 0 to full over AMP_RAMP_DURATION seconds.
-    We integrate the instantaneous frequency to get the correct phase (not just freq*time).
-    """
-    # Amplitude ramp: 0→1 over first AMP_RAMP_DURATION seconds
-    amp_scale = min(1.0, time / AMP_RAMP_DURATION) if AMP_RAMP_DURATION > 0 else 1.0
-
-    # Time-varying frequency: linear ramp from FREQ_START to FREQ_END
-    t_frac = min(1.0, time / RAMP_END) if RAMP_END > 0 else 1.0
-    freq = FREQ_START + (FREQ_END - FREQ_START) * t_frac
-
-    # Phase is the integral of angular frequency: ∫2πf(t)dt
-    # For linear f(t) = f0 + (f1-f0)*t/T, integral = 2π*(f0*t + (f1-f0)*t²/(2*T))
-    if time <= RAMP_END:
-        phase_base = 2 * np.pi * (FREQ_START * time + (FREQ_END - FREQ_START) * time**2 / (2 * RAMP_END))
+    if time <= RAMP_START:
+        # Constant frequency region
+        phase_base = TWO_PI * FREQ_START * time
+    elif time <= RAMP_END:
+        # Phase up to ramp start
+        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
+        # Ramp region: linear interpolation from FREQ_START to FREQ_END
+        dt = time - RAMP_START
+        ramp_dur = RAMP_END - RAMP_START
+        # Integral of linearly varying freq: f0*dt + (f1-f0)*dt²/(2*ramp_dur)
+        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
     else:
-        # After ramp: full phase at ramp end + constant freq phase
-        phase_at_ramp_end = 2 * np.pi * (FREQ_START * RAMP_END + (FREQ_END - FREQ_START) * RAMP_END / 2)
-        phase_base = phase_at_ramp_end + 2 * np.pi * FREQ_END * (time - RAMP_END)
+        # Phase up to ramp end
+        ramp_dur = RAMP_END - RAMP_START
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
+        # Constant frequency region
+        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
     targets = np.zeros(8)
 
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        hip_target  = HIP_INIT + amp_scale * HIP_AMP * np.sin(phi)
-        knee_target = KNEE_INIT + KNEE_BIAS + amp_scale * KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
