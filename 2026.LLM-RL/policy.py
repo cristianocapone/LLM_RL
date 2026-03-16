@@ -2,10 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: feedback-stabilized high-amplitude trot.
+# Strategy: pitch-stabilized moderate-amplitude trot.
 # Base: proven best (exp 43) sinusoidal trot at 2.18-2.25 Hz.
-# Bold changes: 20% bigger hip amplitude (0.30 rad) + IMU pitch/roll damping.
-# The feedback lets us push harder without crashing.
+# Hip amplitude bumped to 0.28 (12% bigger strides) with pitch-only damping.
+# Roll feedback removed — exp 85 showed wrong-sign roll correction causes flip.
 
 import numpy as np
 
@@ -19,7 +19,7 @@ RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END
 
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
-HIP_AMP   = 0.30    # rad — hip swing amplitude (was 0.25 — 20% bigger strides)
+HIP_AMP   = 0.28    # rad — hip swing amplitude (was 0.25 — 12% bigger strides)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
@@ -37,14 +37,13 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 # FEEDBACK GAINS (IMU-based stabilization)
 # ─────────────────────────────────────────────────────────────
 # IMU gyro gives angular velocity [wx, wy, wz] of the trunk.
-# Pitch rate = wy (nose up/down). Roll rate = wx (side tilt).
-# Negative gains = damping (oppose the rotation).
+# Pitch rate = wy (nose up/down). Negative gain = damping.
+# Roll feedback removed after exp 85 showed it flips the robot.
 PITCH_GAIN = -0.003   # hip correction per unit pitch rate (conservative)
-ROLL_GAIN  = -0.002   # hip correction per unit roll rate
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets: sinusoidal trot + IMU feedback stabilization."""
+    """Compute 8 joint targets: sinusoidal trot + pitch damping from IMU."""
     # ── Compute phase via frequency integration ──────────────
     TWO_PI = 2 * np.pi
 
@@ -60,15 +59,12 @@ def get_action(time, sensor_data):
         phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
         phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
-    # ── IMU feedback: pitch and roll damping ─────────────────
+    # ── IMU feedback: pitch damping only ─────────────────────
     gyro = sensor_data["imu_gyro"]  # [wx, wy, wz]
     pitch_rate = gyro[1]  # wy = pitch angular velocity
-    roll_rate  = gyro[0]  # wx = roll angular velocity
 
     # Pitch correction: applied equally to all hips (damp nose-up/down)
     pitch_correction = PITCH_GAIN * pitch_rate
-    # Roll correction: applied with opposite sign to left vs right legs
-    roll_correction = ROLL_GAIN * roll_rate
 
     targets = np.zeros(8)
 
@@ -80,13 +76,6 @@ def get_action(time, sensor_data):
 
         # Apply pitch damping to all hips
         hip_target += pitch_correction
-
-        # Apply roll damping: left legs (0=FL, 2=RL) get +correction,
-        # right legs (1=FR, 3=RR) get -correction
-        if leg in (0, 2):  # left legs
-            hip_target += roll_correction
-        else:              # right legs
-            hip_target -= roll_correction
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
