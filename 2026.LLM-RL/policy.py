@@ -2,9 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 119): HIP_AMP 0.250 → 0.245 (-0.005).
-# 0.25 is at stability boundary (0.255 crashes). Trying 0.245 for
-# potentially more stable walk that avoids near-crash energy waste.
+# Strategy (iteration 120): HIP_AMP 0.245 + FREQ_END 2.28.
+# Smaller amplitude gives near-zero lateral drift (0.003 m at 0.245).
+# Use the extra stability margin to push higher terminal frequency.
+# More strides + straighter walk could beat baseline.
 
 import numpy as np
 
@@ -12,7 +13,7 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (our best constant freq)
-FREQ_END   = 2.25   # Hz — final frequency (optimized)
+FREQ_END   = 2.28   # Hz — higher terminal freq (stability margin from lower amp)
 RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
 
