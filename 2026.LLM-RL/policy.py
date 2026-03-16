@@ -2,17 +2,18 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Baseline: sinusoidal trot gait with hand-tuned parameters.
+# Strategy: baseline sinusoidal trot + IMU feedback for pitch/roll stabilization.
+# The feedback uses gyro data to adjust hip angles and resist tipping.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS
+# GAIT PARAMETERS (back to baseline values for stability)
 # ─────────────────────────────────────────────────────────────
-GAIT_FREQ = 2.2     # Hz — step frequency (was 2.0)
+GAIT_FREQ = 2.0     # Hz — step frequency
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.80   # rad — base knee angle
-HIP_AMP   = 0.28    # rad — hip swing amplitude (was 0.25)
+HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
@@ -26,31 +27,57 @@ KNEE_PHASE_OFFSET = -np.pi / 2
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
+# ─────────────────────────────────────────────────────────────
+# FEEDBACK GAINS — uses IMU gyro to stabilize pitch and roll
+# ─────────────────────────────────────────────────────────────
+# Pitch correction: if the robot pitches forward (gyro_y > 0), push all hips
+# backward (reduce hip angle) to resist the pitch.
+PITCH_GAIN = 0.15   # rad per (rad/s) of pitch rate
+
+# Roll correction: if the robot rolls right (gyro_x > 0), adjust left vs right
+# hips differentially to resist the roll.
+ROLL_GAIN  = 0.10   # rad per (rad/s) of roll rate
+
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets given the current time and sensor readings.
+    """Compute 8 joint targets with sinusoidal gait + IMU feedback.
 
-    Args:
-        time: seconds since walking started (0.0 at first call).
-        sensor_data: dict with keys:
-            imu_gyro      (3,) — angular velocity of trunk
-            imu_accel     (3,) — linear acceleration of trunk
-            joint_pos     (8,) — current joint positions
-            joint_vel     (8,) — current joint velocities
-            foot_contacts (4,) — contact forces [FL, FR, RL, RR]
-
-    Returns:
-        np.ndarray of shape (8,): target positions for
-        [FL_hip, FL_knee, FR_hip, FR_knee, RL_hip, RL_knee, RR_hip, RR_knee]
+    The feedback loop reads gyroscope angular velocities and adjusts hip
+    targets to counteract pitch and roll disturbances. This stabilizes
+    the robot so we can later push the gait parameters harder.
     """
     omega = 2 * np.pi * GAIT_FREQ
     targets = np.zeros(8)
+
+    # Read IMU gyro: [roll_rate, pitch_rate, yaw_rate]
+    gyro = sensor_data["imu_gyro"]
+    roll_rate  = gyro[0]
+    pitch_rate = gyro[1]
+
+    # Pitch correction: applied equally to all hips
+    # Positive pitch_rate = nose going down → increase hip angle to push back
+    pitch_correction = -PITCH_GAIN * pitch_rate
+
+    # Roll correction: applied differentially (left vs right legs)
+    # Positive roll_rate = falling right → left legs push more, right legs less
+    roll_correction = -ROLL_GAIN * roll_rate
 
     for leg in range(4):
         phi = omega * time + PHASE[leg]
 
         hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+
+        # Apply pitch feedback to all hips
+        hip_target += pitch_correction
+
+        # Apply roll feedback differentially
+        # Legs 0,1 = FL,FR; Legs 2,3 = RL,RR
+        # Left legs (FL=0, RL=2): add correction; Right legs (FR=1, RR=3): subtract
+        if leg in (0, 2):  # left side
+            hip_target += roll_correction
+        else:              # right side
+            hip_target -= roll_correction
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
