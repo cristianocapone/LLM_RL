@@ -10,7 +10,7 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 GAIT_FREQ = 2.15    # Hz — step frequency (sweet spot)
-HIP_INIT  = 0.35    # rad — base hip angle (was 0.30)
+HIP_INIT  = 0.25    # rad — base hip angle (was 0.30, trying more upright)
 KNEE_INIT = -0.80   # rad — base knee angle
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
