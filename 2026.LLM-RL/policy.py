@@ -2,7 +2,7 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 112): DIFFERENTIAL pitch damping (SIGN CORRECTED).
+# Strategy (iteration 113): DIFFERENTIAL pitch damping (reduced gain).
 # Analysis of best run shows huge forward-backward velocity oscillation
 # (-0.18 to +0.38 m/s, mean only 0.14). The body rocks at 2x gait freq.
 # Differential pitch damping applies OPPOSITE hip corrections to front
@@ -41,7 +41,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 # ─────────────────────────────────────────────────────────────
 # CORRECTED SIGN: previous attempt amplified oscillation, so sign was wrong.
 # Flipped: front hips get +gain, rear get -gain when gyro[1] > 0.
-PITCH_DAMP_GAIN = 0.015  # rad per (rad/s) — very conservative
+PITCH_DAMP_GAIN = 0.005  # rad per (rad/s) — reduced (0.015 over-damped)
 
 # Sign per leg: REVERSED from iteration 111 (which amplified instead of damped)
 # Legs: [FL, FR, RL, RR]
