@@ -13,7 +13,7 @@ import numpy as np
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (our best constant freq)
 FREQ_END   = 2.25   # Hz — final frequency (optimized)
-RAMP_START = 1.0    # seconds — when to start ramping frequency (was 2.0)
+RAMP_START = 3.0    # seconds — when to start ramping frequency (was 2.0)
 RAMP_END   = 4.0    # seconds — when frequency reaches FREQ_END
 
 HIP_INIT  = 0.30    # rad — base hip angle
