@@ -12,7 +12,7 @@ import numpy as np
 # GAIT PARAMETERS (all baseline)
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz
-FREQ_END   = 2.26   # Hz — tiny boost (+0.01)
+FREQ_END   = 2.25   # Hz — baseline (must keep for resonance)
 RAMP_START = 2.0    # seconds
 RAMP_END   = 3.0    # seconds
 
@@ -23,7 +23,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Phase bump at ramp transition
-PHASE_BUMP = 0.105  # rad — optimal (resonance peak at 1.1181)
+PHASE_BUMP = 0.1045 # rad — finer search (0.105 was 1.1181)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
