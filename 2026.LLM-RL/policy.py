@@ -2,79 +2,80 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: best freq-ramped sinusoidal trot with smooth start transition.
-# The settle phase uses [0.30, -0.80] for all joints, but our gait targets
-# at t=0 are different (especially knees at ~-1.07). This causes a big
-# transient. We blend from the init pose to gait targets over 0.3s.
+# Strategy: FEEDBACK TROT — sinusoidal base gait + sensor feedback.
+# Uses foot contacts to boost hip thrust during stance (push-off),
+# and pitch feedback to maintain stability.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS
+# BASE GAIT PARAMETERS (from best run: experiment 43)
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz — starting frequency
-FREQ_END   = 2.25   # Hz — final frequency
-RAMP_START = 2.0    # seconds — when to start ramping
-RAMP_END   = 3.0    # seconds — when ramp finishes
+FREQ = 2.20       # Hz — constant frequency (simpler than ramp)
+HIP_INIT  = 0.30  # rad — base hip angle
+KNEE_INIT = -0.77 # rad — base knee angle
+HIP_AMP   = 0.28  # rad — hip swing amplitude (slightly larger than 0.25)
+KNEE_AMP  = 0.20  # rad — knee flex amplitude
+KNEE_BIAS = -0.10 # rad — extra knee bend during stance
 
-HIP_INIT  = 0.30    # rad — base hip angle
-KNEE_INIT = -0.77   # rad — base knee angle
-HIP_AMP   = 0.25    # rad — hip swing amplitude
-KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.10   # rad — extra knee bend during stance
-
+# Trot pattern: diagonal legs in phase
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
 KNEE_PHASE_OFFSET = -np.pi / 2
 
+# Joint limits (from dog.xml)
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
-# Settle pose (from prepare.py) — what the robot holds before walking starts
-SETTLE_HIP  = 0.30
-SETTLE_KNEE = -0.80
+# ─────────────────────────────────────────────────────────────
+# FEEDBACK GAINS
+# ─────────────────────────────────────────────────────────────
+# Foot contact thrust: when a foot is on the ground, add extra hip extension
+# to push off. The idea is to time pushes with ground contact for propulsion.
+CONTACT_HIP_BOOST = 0.05   # rad — extra hip push when foot is on ground
 
-# Blend duration: smoothly transition from settle pose to gait targets
-BLEND_DURATION = 0.1  # seconds (was 0.3, shorter to lose less distance)
+# Pitch feedback: if pitching forward (nose down), extend rear hips more.
+# pitch_rate from gyro[1]: positive = pitching forward
+PITCH_GAIN = 0.02  # rad per (rad/s) of pitch rate
+
+# Foot contact threshold (from analyze.py: 0.1 is used for trot quality)
+CONTACT_THRESH = 0.1
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with smooth start blend + freq ramp."""
+    """Compute 8 joint targets: sinusoidal base + sensor feedback."""
     TWO_PI = 2 * np.pi
+    phase_base = TWO_PI * FREQ * time
 
-    # Compute phase by integrating time-varying frequency
-    if time <= RAMP_START:
-        phase_base = TWO_PI * FREQ_START * time
-    elif time <= RAMP_END:
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
-        dt = time - RAMP_START
-        ramp_dur = RAMP_END - RAMP_START
-        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
-    else:
-        ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
-        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
-
-    # Blend factor: 0 at t=0, 1 at t=BLEND_DURATION
-    # Uses smoothstep for jerk-free transition
-    if time < BLEND_DURATION:
-        t_norm = time / BLEND_DURATION
-        blend = t_norm * t_norm * (3.0 - 2.0 * t_norm)  # smoothstep
-    else:
-        blend = 1.0
+    # Read sensor data for feedback
+    foot_contacts = sensor_data["foot_contacts"]  # [FL, FR, RL, RR]
+    gyro = sensor_data["imu_gyro"]                # [wx, wy, wz]
+    pitch_rate = gyro[1]  # positive = pitching forward (nose down)
 
     targets = np.zeros(8)
 
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        # Compute gait targets
-        hip_gait  = HIP_INIT + HIP_AMP * np.sin(phi)
-        knee_gait = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+        # Base sinusoidal gait
+        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
-        # Blend from settle pose to gait targets
-        hip_target  = SETTLE_HIP  + blend * (hip_gait  - SETTLE_HIP)
-        knee_target = SETTLE_KNEE + blend * (knee_gait - SETTLE_KNEE)
+        # Feedback 1: foot contact thrust boost
+        # When this foot is on the ground, add extra hip extension (push backward)
+        # to propel the robot forward
+        on_ground = foot_contacts[leg] > CONTACT_THRESH
+        if on_ground:
+            hip_target += CONTACT_HIP_BOOST
 
+        # Feedback 2: pitch stabilization
+        # If pitching forward, extend rear hips more (legs 2,3) to correct
+        # If pitching backward, extend front hips more (legs 0,1)
+        if leg >= 2:  # rear legs
+            hip_target += PITCH_GAIN * pitch_rate
+        else:         # front legs
+            hip_target -= PITCH_GAIN * pitch_rate
+
+        # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
 
