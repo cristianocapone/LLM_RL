@@ -2,16 +2,16 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 115): FREQ_START 2.18 → 2.19 (+0.01 Hz).
-# Minimal frequency change to shift phase alignment of gait relative
-# to natural body dynamics. Could change resonance interaction.
+# Strategy (iteration 116): FREQ_START 2.18 → 2.17 (-0.01 Hz).
+# Try the opposite direction from iter 115. Maybe lower starting
+# frequency improves phase alignment with natural dynamics.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.19   # Hz — tiny increase (+0.01 from baseline 2.18)
+FREQ_START = 2.17   # Hz — tiny decrease (-0.01 from baseline 2.18)
 FREQ_END   = 2.25   # Hz — final frequency (optimized)
 RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
