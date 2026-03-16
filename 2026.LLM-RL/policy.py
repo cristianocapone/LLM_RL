@@ -19,13 +19,13 @@ RAMP_END   = 3.0    # seconds — when ramp finishes
 
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle
-HIP_AMP   = 0.24    # rad — hip swing amplitude (reduced to compensate for harmonic boost)
+HIP_AMP   = 0.25    # rad — hip swing amplitude (proven best)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
 # Second harmonic coefficient: makes the hip waveform asymmetric in time.
 # Positive k = more time in retraction (pushing backward), less in protraction.
-HIP_HARMONIC = 0.15  # ratio of 2nd harmonic to fundamental
+HIP_HARMONIC = 0.10  # ratio of 2nd harmonic to fundamental (smaller for speed)
 
 # Trot pattern: diagonal legs in phase
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
