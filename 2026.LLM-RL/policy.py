@@ -20,7 +20,7 @@ HIP_INIT  = 0.30    # rad
 KNEE_INIT = -0.77   # rad
 HIP_AMP   = 0.25    # rad
 KNEE_AMP_BASE = 0.20   # rad — during ramp and before
-KNEE_AMP_POST = 0.205  # rad — tiny boost after ramp
+KNEE_AMP_POST = 0.21   # rad — bigger boost after ramp (0.205 was KEEP)
 KNEE_BIAS = -0.10   # rad
 
 # Phase bump
