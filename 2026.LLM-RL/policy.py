@@ -23,7 +23,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Phase bump at ramp transition
-PHASE_BUMP = 0.1045 # rad — finer search (0.105 was 1.1181)
+PHASE_BUMP = 0.1055 # rad — finer search right of peak
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
