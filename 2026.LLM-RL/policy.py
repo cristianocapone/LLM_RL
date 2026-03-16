@@ -32,11 +32,11 @@ KNEE_PHASE_OFFSET = -np.pi / 2
 # PITCH RATE DAMPING (the one new thing)
 # Use the IMU gyro pitch component to resist tipping.
 # This should improve stability and allow pushing harder.
-# Sign: positive pitch_rate = nose tilting up → increase hip (lean forward)
-#        negative pitch_rate = nose tilting down → decrease hip (lean back)
-# Starting with a small gain to test the sign convention.
+# Exp 80 proved positive gain amplifies tipping. Flipping sign.
+# Negative gain = when nose pitches down, pull hips back = damping.
+# Reduced magnitude: 0.02 was ~26% of HIP_AMP, now ~4%.
 # ─────────────────────────────────────────────────────────────
-PITCH_GAIN = 0.02   # rad per (rad/s) — conservative to avoid crash
+PITCH_GAIN = -0.005  # rad per (rad/s) — flipped sign, much smaller
 
 # Joint limits (from dog.xml)
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
