@@ -23,7 +23,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Large phase bump at ramp start
-PHASE_BUMP = np.pi / 4  # ~0.785 rad — quarter cycle shift
+PHASE_BUMP = np.pi      # ~3.14 rad — half cycle flip
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
