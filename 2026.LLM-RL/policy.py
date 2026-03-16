@@ -2,21 +2,15 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: best sinusoidal trot with freq ramp + velocity feedforward.
-# The feedforward adds desired_velocity * k to the position target,
-# which pre-compensates for PD controller lag. This lets joints track
-# the desired trajectory more accurately at higher frequencies.
+# Strategy: two-stage frequency ramp for maximum forward distance.
+# Stage 1: 2.18→2.25 Hz (2-3s) — proven safe acceleration
+# Stage 2: 2.25→2.28 Hz (4-6s) — gentle push once at cruising speed
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS (best known config: 1.1012 m)
+# GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz — starting frequency
-FREQ_END   = 2.25   # Hz — final frequency
-RAMP_START = 2.0    # seconds — when to start ramping
-RAMP_END   = 3.0    # seconds — when ramp finishes
-
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle
 HIP_AMP   = 0.25    # rad — hip swing amplitude
@@ -29,51 +23,72 @@ KNEE_PHASE_OFFSET = -np.pi / 2
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
-# Feedforward gain: adds desired_velocity * k to position target
-# This anticipates where the joint needs to go, compensating for PD lag
-VEL_FF = 0.005  # seconds (like a lead time)
+# Two-stage frequency ramp
+# Stage 0: constant at F0
+# Stage 1: ramp F0 → F1
+# Stage 2: constant at F1 (settling)
+# Stage 3: ramp F1 → F2
+# Stage 4: constant at F2
+F0 = 2.18   # Hz — initial frequency
+F1 = 2.25   # Hz — after first ramp
+F2 = 2.28   # Hz — after second ramp
+T1_START = 2.0   # first ramp start
+T1_END   = 3.0   # first ramp end
+T2_START = 4.0   # second ramp start
+T2_END   = 6.0   # second ramp end
+
+
+def _compute_phase(time):
+    """Integrate time-varying frequency to get smooth phase."""
+    TWO_PI = 2 * np.pi
+
+    if time <= T1_START:
+        return TWO_PI * F0 * time
+
+    # Phase accumulated up to T1_START
+    phase = TWO_PI * F0 * T1_START
+
+    if time <= T1_END:
+        dt = time - T1_START
+        dur = T1_END - T1_START
+        phase += TWO_PI * (F0 * dt + (F1 - F0) * dt**2 / (2 * dur))
+        return phase
+
+    # Phase through first ramp
+    dur1 = T1_END - T1_START
+    phase += TWO_PI * (F0 * dur1 + (F1 - F0) * dur1 / 2)
+
+    if time <= T2_START:
+        phase += TWO_PI * F1 * (time - T1_END)
+        return phase
+
+    # Phase through first constant region
+    phase += TWO_PI * F1 * (T2_START - T1_END)
+
+    if time <= T2_END:
+        dt = time - T2_START
+        dur = T2_END - T2_START
+        phase += TWO_PI * (F1 * dt + (F2 - F1) * dt**2 / (2 * dur))
+        return phase
+
+    # Phase through second ramp
+    dur2 = T2_END - T2_START
+    phase += TWO_PI * (F1 * dur2 + (F2 - F1) * dur2 / 2)
+    phase += TWO_PI * F2 * (time - T2_END)
+    return phase
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with freq ramp and velocity feedforward."""
-    TWO_PI = 2 * np.pi
-
-    # Compute instantaneous frequency and phase
-    if time <= RAMP_START:
-        freq = FREQ_START
-        phase_base = TWO_PI * FREQ_START * time
-    elif time <= RAMP_END:
-        dt = time - RAMP_START
-        ramp_dur = RAMP_END - RAMP_START
-        frac = dt / ramp_dur
-        freq = FREQ_START + (FREQ_END - FREQ_START) * frac
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
-        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
-    else:
-        freq = FREQ_END
-        ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
-        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
-
-    omega = TWO_PI * freq  # current angular frequency
-
+    """Compute 8 joint targets with two-stage frequency ramp."""
+    phase_base = _compute_phase(time)
     targets = np.zeros(8)
 
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        # Position targets
         hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
-        # Velocity feedforward: desired velocity of the sinusoidal trajectory
-        hip_vel_desired  = HIP_AMP * omega * np.cos(phi)
-        knee_vel_desired = KNEE_AMP * 2 * omega * np.cos(2 * phi + KNEE_PHASE_OFFSET)
-
-        hip_target  += VEL_FF * hip_vel_desired
-        knee_target += VEL_FF * knee_vel_desired
-
-        # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
 
