@@ -2,11 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 141): smaller positive phase bump (+0.02).
-# Iteration 131 got 1.0945 with an instant +0.05 phase bump at t=2.0.
-# The discontinuity cost ~0.007 m. This version smoothly applies the
-# phase offset over 0.2s (from t=1.9 to t=2.1) using a cosine fade.
-# This eliminates the discontinuity while keeping the alignment benefit.
+# Strategy (iteration 142): phase bump +0.10 at ramp start.
+# Non-monotonic landscape: 0→1.101, 0.02→1.055, 0.05→1.095.
+# Trying larger bump to search for a resonance peak above baseline.
+# All gait params at baseline.
 
 import numpy as np
 
@@ -24,8 +23,8 @@ HIP_AMP   = 0.25    # rad
 KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
-# Smooth phase bump parameters
-PHASE_BUMP = 0.02         # rad — smaller positive bump (0.05 got 1.0945)
+# Phase bump at ramp transition
+PHASE_BUMP = 0.10   # rad — larger bump searching for resonance
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -37,7 +36,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with instant negative phase bump at ramp start."""
+    """Compute 8 joint targets with phase bump at ramp start."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
