@@ -2,9 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 133): RAMP_START 2.0 → 2.05 (+0.05s).
-# Barely later ramp start. Previous change (-0.1) shifted phase
-# alignment and caused drift. This tiny change minimizes phase shift.
+# Strategy (iteration 134): RAMP_END 3.0 → 2.9 (-0.1s).
+# Shorter ramp = faster frequency increase = reaches FREQ_END sooner.
+# 0.1s more at peak frequency, slightly more aggressive ramp.
 
 import numpy as np
 
@@ -13,8 +13,8 @@ import numpy as np
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — baseline
 FREQ_END   = 2.25   # Hz — baseline
-RAMP_START = 2.05   # seconds — barely later (+0.05)
-RAMP_END   = 3.0    # seconds — baseline
+RAMP_START = 2.0    # seconds — baseline
+RAMP_END   = 2.9    # seconds — shorter ramp (-0.1)
 
 HIP_INIT  = 0.30    # rad — baseline
 KNEE_INIT = -0.77   # rad — baseline
