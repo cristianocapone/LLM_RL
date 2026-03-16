@@ -2,7 +2,7 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 123): contact-gated stance push.
+# Strategy (iteration 124): contact-gated stance push (increased to 0.03).
 # Add a small extra backward hip push ONLY when the foot is in contact
 # with the ground. During swing (no contact), follow normal trajectory.
 # This adds propulsion exactly when the foot can generate force.
@@ -26,7 +26,7 @@ KNEE_BIAS = -0.10   # rad
 
 # Contact-gated stance push
 CONTACT_THRESHOLD = 0.1   # force threshold for "foot on ground"
-STANCE_PUSH = 0.02        # rad — extra backward hip push during ground contact
+STANCE_PUSH = 0.03        # rad — increased from 0.02 (which was KEEP)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
