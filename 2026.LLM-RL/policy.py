@@ -2,80 +2,84 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 110): state machine trot with 60/40 duty cycle.
-# Instead of sinusoidal motion, explicitly define stance and swing targets
-# with cosine blending. Stance phase is 60% of cycle (more push time),
-# swing phase is 40% (fast leg recovery). Trot phasing preserved.
+# Strategy (iteration 111): DIFFERENTIAL pitch damping on hips.
+# Analysis of best run shows huge forward-backward velocity oscillation
+# (-0.18 to +0.38 m/s, mean only 0.14). The body rocks at 2x gait freq.
+# Differential pitch damping applies OPPOSITE hip corrections to front
+# vs rear legs based on pitch rate (gyro[1]):
+#   - Nose pitching down (gyro[1]>0): front hips reduce, rear hips increase
+#   - Nose pitching up (gyro[1]<0): front hips increase, rear hips reduce
+# This reduces body rocking WITHOUT changing the gait pattern.
+# Very small gain (0.015) to avoid destabilization.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS
+# GAIT PARAMETERS (all at proven baseline)
 # ─────────────────────────────────────────────────────────────
-FREQ = 2.18   # Hz — gait frequency
+FREQ_START = 2.18   # Hz
+FREQ_END   = 2.25   # Hz
+RAMP_START = 2.0    # seconds
+RAMP_END   = 3.0    # seconds
 
-# Stance targets: hip pushed back, knee extended for ground push
-STANCE_HIP  = 0.08   # rad — hip in rear position during push
-STANCE_KNEE = -0.85  # rad — knee more extended during push
+HIP_INIT  = 0.30    # rad
+KNEE_INIT = -0.77   # rad
+HIP_AMP   = 0.25    # rad
+KNEE_AMP  = 0.20    # rad
+KNEE_BIAS = -0.10   # rad
 
-# Swing targets: hip forward, knee flexed for clearance
-SWING_HIP  = 0.52    # rad — hip in forward position during swing
-SWING_KNEE = -0.65   # rad — knee flexed for clearance
+# Trot pattern
+PHASE = np.array([0.0, np.pi, np.pi, 0.0])
+KNEE_PHASE_OFFSET = -np.pi / 2
 
-# Duty cycle: fraction of cycle spent in stance (0.5 = symmetric)
-DUTY_CYCLE = 0.60    # 60% stance, 40% swing
-
-# Transition blending time as fraction of the shorter phase
-BLEND_FRAC = 0.25    # 25% of phase duration used for blending
-
-# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
-PHASE_OFFSET = np.array([0.0, 0.5, 0.5, 0.0])  # fraction of cycle [FL, FR, RL, RR]
-
-# Joint limits (from dog.xml)
+# Joint limits
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
+# ─────────────────────────────────────────────────────────────
+# DIFFERENTIAL PITCH DAMPING
+# ─────────────────────────────────────────────────────────────
+# gyro[1] > 0 → nose pitching down → front hips get -gain, rear get +gain
+# This opposes the body rocking motion
+PITCH_DAMP_GAIN = 0.015  # rad per (rad/s) — very conservative
 
-def smooth_step(x):
-    """Smoothstep function: 0 at x<=0, 1 at x>=1, smooth in between."""
-    x = np.clip(x, 0.0, 1.0)
-    return x * x * (3.0 - 2.0 * x)
+# Sign per leg: front legs get -1 (resist forward pitch), rear get +1
+# Legs: [FL, FR, RL, RR]
+PITCH_DAMP_SIGN = np.array([-1.0, -1.0, 1.0, 1.0])
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets using state machine with duty cycle."""
-    period = 1.0 / FREQ
-    stance_dur = DUTY_CYCLE * period
-    swing_dur  = (1.0 - DUTY_CYCLE) * period
+    """Compute 8 joint targets with differential pitch damping."""
+    TWO_PI = 2 * np.pi
 
-    # Blend duration: based on the shorter phase
-    blend_dur = BLEND_FRAC * min(stance_dur, swing_dur)
+    # ── Phase computation (frequency ramp) ──
+    if time <= RAMP_START:
+        phase_base = TWO_PI * FREQ_START * time
+    elif time <= RAMP_END:
+        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
+        dt = time - RAMP_START
+        ramp_dur = RAMP_END - RAMP_START
+        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
+    else:
+        ramp_dur = RAMP_END - RAMP_START
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
+        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
+
+    # ── Read pitch rate from gyroscope ──
+    pitch_rate = sensor_data['imu_gyro'][1]
 
     targets = np.zeros(8)
 
     for leg in range(4):
-        # Compute phase within cycle for this leg (0 to period)
-        leg_time = (time + PHASE_OFFSET[leg] * period) % period
+        phi = phase_base + PHASE[leg]
 
-        # Determine phase and blend factor
-        if leg_time < stance_dur - blend_dur:
-            # Pure stance
-            hip_target  = STANCE_HIP
-            knee_target = STANCE_KNEE
-        elif leg_time < stance_dur:
-            # Blending from stance to swing
-            blend = smooth_step((leg_time - (stance_dur - blend_dur)) / blend_dur)
-            hip_target  = STANCE_HIP  + blend * (SWING_HIP  - STANCE_HIP)
-            knee_target = STANCE_KNEE + blend * (SWING_KNEE - STANCE_KNEE)
-        elif leg_time < stance_dur + swing_dur - blend_dur:
-            # Pure swing
-            hip_target  = SWING_HIP
-            knee_target = SWING_KNEE
-        else:
-            # Blending from swing to stance
-            blend = smooth_step((leg_time - (stance_dur + swing_dur - blend_dur)) / blend_dur)
-            hip_target  = SWING_HIP  + blend * (STANCE_HIP  - SWING_HIP)
-            knee_target = SWING_KNEE + blend * (STANCE_KNEE - SWING_KNEE)
+        # Base sinusoidal trot (identical to proven baseline)
+        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+
+        # Differential pitch damping on hip only
+        # Front legs and rear legs get opposite corrections
+        hip_target += PITCH_DAMP_GAIN * PITCH_DAMP_SIGN[leg] * pitch_rate
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
