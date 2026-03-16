@@ -2,9 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 99): early frequency ramp (1.0→2.0s instead of 2.0→3.0s).
-# Get to full speed 1 second sooner = 1 extra second at peak frequency.
-# All other params at proven baseline values.
+# Strategy (iteration 100): two micro-tweaks to baseline.
+# FREQ_END 2.25→2.27 (tiny freq boost for a few extra strides)
+# KNEE_INIT -0.77→-0.78 (slightly more bent for better ground clearance)
+# Everything else at proven baseline.
 
 import numpy as np
 
@@ -12,12 +13,12 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (proven)
-FREQ_END   = 2.25   # Hz — final frequency (proven)
-RAMP_START = 1.0    # seconds — earlier ramp start (was 2.0)
-RAMP_END   = 2.0    # seconds — earlier ramp end (was 3.0)
+FREQ_END   = 2.27   # Hz — slightly higher (was 2.25)
+RAMP_START = 2.0    # seconds — proven ramp timing
+RAMP_END   = 3.0    # seconds — proven ramp timing
 
-HIP_INIT  = 0.30    # rad — base hip angle
-KNEE_INIT = -0.77   # rad — base knee angle
+HIP_INIT  = 0.30    # rad — base hip angle (proven)
+KNEE_INIT = -0.78   # rad — slightly more bent (was -0.77)
 HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude (proven)
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
@@ -34,7 +35,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with early frequency ramp."""
+    """Compute 8 joint targets with micro-optimized parameters."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
