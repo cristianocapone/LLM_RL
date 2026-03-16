@@ -2,7 +2,7 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 140): instant NEGATIVE phase bump at ramp.
+# Strategy (iteration 141): smaller positive phase bump (+0.02).
 # Iteration 131 got 1.0945 with an instant +0.05 phase bump at t=2.0.
 # The discontinuity cost ~0.007 m. This version smoothly applies the
 # phase offset over 0.2s (from t=1.9 to t=2.1) using a cosine fade.
@@ -25,7 +25,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Smooth phase bump parameters
-PHASE_BUMP = -0.05        # rad — NEGATIVE phase offset (delay)
+PHASE_BUMP = 0.02         # rad — smaller positive bump (0.05 got 1.0945)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
