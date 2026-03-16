@@ -3,7 +3,7 @@
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
 # Strategy: optimized sinusoidal trot. Starts at 2.18 Hz (proven stable),
-# then ramps to 2.22 Hz after 2 seconds when robot has momentum.
+# then ramps to 2.25 Hz after 2 seconds when robot has momentum.
 # Phase is computed via frequency integration for smooth transitions.
 
 import numpy as np
@@ -20,12 +20,7 @@ HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.10   # rad — extra knee bend during stance
-
-# 1x-freq knee modulation: adds asymmetry between protraction and retraction.
-# During forward swing (sin(phi)>0): knee slightly more extended (longer reach).
-# During backward push (sin(phi)<0): knee slightly more flexed (stronger push).
-KNEE_1X_AMP = 0.04  # rad — small 1x modulation on top of the 2x oscillation
+KNEE_BIAS = -0.12   # rad — extra knee bend (more crouched for stronger push-off)
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
@@ -68,9 +63,7 @@ def get_action(time, sensor_data):
         phi = phase_base + PHASE[leg]
 
         hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
-        knee_target = (KNEE_INIT + KNEE_BIAS
-                       + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
-                       + KNEE_1X_AMP * np.sin(phi))  # 1x modulation
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
