@@ -2,10 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: BOUNDING gait — front pair in phase, rear pair in phase,
-# front/rear in antiphase. This is how real dogs run fast.
-# Completely different from the trot (diagonal pairs) used in all
-# previous experiments. Using proven frequency and conservative amplitude.
+# Strategy: asymmetric push trot. Same proven trot base as exp 43 but
+# with an extra backward push during stance phase. The leg pushes harder
+# when moving backward (stance) but recovers normally when swinging forward.
+# This mimics real animal gaits where stance > swing duty cycle.
 
 import numpy as np
 
@@ -23,9 +23,12 @@ HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
-# BOUND pattern: front legs together (FL+FR), rear legs together (RL+RR)
-# Front and rear in antiphase — when front pushes, rear swings forward
-PHASE = np.array([0.0, 0.0, np.pi, np.pi])  # FL, FR, RL, RR
+# Extra backward push: adds more hip extension during stance phase only
+# This means the leg pushes harder backward when on the ground
+PUSH_BOOST = 0.04   # rad — extra backward hip displacement during stance
+
+# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
+PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
 
 # Knee peaks slightly after hip
 KNEE_PHASE_OFFSET = -np.pi / 2
@@ -36,7 +39,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets for a bounding gait."""
+    """Compute 8 joint targets with asymmetric push during stance."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
@@ -55,8 +58,16 @@ def get_action(time, sensor_data):
 
     for leg in range(4):
         phi = phase_base + PHASE[leg]
+        sin_phi = np.sin(phi)
 
-        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+        # Base sinusoidal hip motion
+        hip_target = HIP_INIT + HIP_AMP * sin_phi
+
+        # Asymmetric push: when sin(phi) < 0, leg is in stance (pushing backward)
+        # Add extra backward displacement to push harder
+        if sin_phi < 0:
+            hip_target -= PUSH_BOOST  # push the hip further back during stance
+
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
