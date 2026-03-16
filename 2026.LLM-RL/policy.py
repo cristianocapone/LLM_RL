@@ -2,10 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 180): lookup + multiplicative amplitude scale.
-# Instead of additive boost, SCALE the hip oscillation around its
-# center by 1.005 (0.5% larger swings). Preserves center and phase.
-# Also keep the proven knee additive boost (+0.001).
+# Strategy (iteration 181): proven boosts + global knee bias shift.
+# Lookup + hip 0.002 + knee 0.001 after t=3.0 (proven 1.1423).
+# PLUS: constant +0.0005 on all knee targets throughout entire walk.
 
 import numpy as np
 import os
@@ -15,9 +14,9 @@ _ctrl = np.load(os.path.join(_dir, 'agent_utils', 'best_ctrl.npy'))
 _time = np.load(os.path.join(_dir, 'agent_utils', 'best_time.npy'))
 _dt = _time[1] - _time[0]
 
-HIP_CENTER = 0.30     # rad — known hip center (HIP_INIT)
-HIP_SCALE  = 1.005    # multiply hip oscillation by this (0.5% boost)
-KNEE_BOOST = 0.001    # rad — additive knee boost (proven)
+HIP_BOOST   = 0.002   # after t=3
+KNEE_BOOST  = 0.001   # after t=3
+KNEE_GLOBAL = 0.0005  # constant shift on all knee targets
 BOOST_START = 3.0
 
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
@@ -29,13 +28,14 @@ def get_action(time, sensor_data):
     idx = min(idx, len(_ctrl) - 1)
     targets = _ctrl[idx].copy()
 
+    # Global knee adjustment
+    for leg in range(4):
+        targets[leg * 2 + 1] += KNEE_GLOBAL
+
+    # Post-ramp boosts
     if time > BOOST_START:
         for leg in range(4):
-            # Scale hip oscillation around center (multiplicative)
-            hip_val = targets[leg * 2]
-            deviation = hip_val - HIP_CENTER
-            targets[leg * 2] = HIP_CENTER + deviation * HIP_SCALE
-            # Additive knee boost
+            targets[leg * 2] += HIP_BOOST
             targets[leg * 2 + 1] += KNEE_BOOST
 
     for leg in range(4):
