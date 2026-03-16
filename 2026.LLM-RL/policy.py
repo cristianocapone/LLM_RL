@@ -2,10 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 156): phase bump at ramp END (t=3.0) instead of start.
-# The ramp start bump (0.105) gave 1.1181. Testing if a bump at the ramp
-# END (where frequency becomes constant at FREQ_END) has its own resonance.
-# Trying 0.105 as starting value.
+# Strategy (iteration 157): double phase bump.
+# Bump 1: +0.105 at ramp start (t=2.0) — proven KEEP at 1.1181
+# Bump 2: +0.02 at ramp end (t=3.0) — small second bump
+# The ramp end bump alone crashed at 0.105, so using much smaller value.
 
 import numpy as np
 
@@ -23,8 +23,9 @@ HIP_AMP   = 0.25    # rad
 KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
-# Phase bump at ramp END (t=3.0)
-END_BUMP = 0.105    # rad — same value that worked at ramp start
+# Double phase bumps
+START_BUMP = 0.105  # rad — at ramp start (proven KEEP)
+END_BUMP   = 0.02   # rad — small bump at ramp end
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -36,20 +37,19 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with phase bump at ramp end."""
+    """Compute 8 joint targets with double phase bumps."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
         phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
+        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START + START_BUMP
         dt = time - RAMP_START
         ramp_dur = RAMP_END - RAMP_START
         phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
     else:
-        # Phase at ramp end (standard) + bump applied here
         ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2) + END_BUMP
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2) + START_BUMP + END_BUMP
         phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
     targets = np.zeros(8)
