@@ -2,18 +2,18 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 159): large phase bump π/4 at ramp start.
-# Searching for other resonance peaks far from 0.105. A quarter-cycle
-# shift might find a completely different resonance.
+# Strategy (iteration 161): phase bump 0.105 + RAMP_START 1.95.
+# The 0.105 bump changes transition dynamics. Maybe the optimal
+# RAMP_START shifts slightly. Trying 1.95 (-0.05 from baseline).
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS (all baseline)
+# GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz
 FREQ_END   = 2.25   # Hz
-RAMP_START = 2.0    # seconds
+RAMP_START = 1.95   # seconds — slightly earlier (-0.05)
 RAMP_END   = 3.0    # seconds
 
 HIP_INIT  = 0.30    # rad
@@ -22,8 +22,8 @@ HIP_AMP   = 0.25    # rad
 KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
-# Large phase bump at ramp start
-PHASE_BUMP = np.pi      # ~3.14 rad — half cycle flip
+# Phase bump at ramp start (proven optimal at 0.105)
+PHASE_BUMP = 0.105  # rad
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -35,7 +35,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with large phase bump at ramp start."""
+    """Compute 8 joint targets with phase bump + earlier ramp."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
