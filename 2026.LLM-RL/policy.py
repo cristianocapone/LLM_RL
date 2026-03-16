@@ -2,81 +2,76 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 138): IK with corrected foot height.
-# Previous IK attempt had foot too high (Z=-0.065, doesn't reach ground).
-# Fix: Z_CENTER = -0.070 (nearly full extension, ensures ground contact).
-# Also increase X_AMP for more push range.
+# Strategy (iteration 139): smoothed phase bump at ramp transition.
+# Iteration 131 got 1.0945 with an instant +0.05 phase bump at t=2.0.
+# The discontinuity cost ~0.007 m. This version smoothly applies the
+# phase offset over 0.2s (from t=1.9 to t=2.1) using a cosine fade.
+# This eliminates the discontinuity while keeping the alignment benefit.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# ROBOT GEOMETRY (from dog.xml)
+# GAIT PARAMETERS (all baseline)
 # ─────────────────────────────────────────────────────────────
-L1 = 0.030   # upper leg length (hip to knee)
-L2 = 0.042   # lower leg length (knee to foot)
+FREQ_START = 2.18   # Hz
+FREQ_END   = 2.25   # Hz
+RAMP_START = 2.0    # seconds
+RAMP_END   = 3.0    # seconds
 
-# ─────────────────────────────────────────────────────────────
-# FOOT TRAJECTORY PARAMETERS
-# ─────────────────────────────────────────────────────────────
-FREQ = 2.18   # Hz — same as baseline
+HIP_INIT  = 0.30    # rad
+KNEE_INIT = -0.77   # rad
+HIP_AMP   = 0.25    # rad
+KNEE_AMP  = 0.20    # rad
+KNEE_BIAS = -0.10   # rad
 
-# Foot trajectory center (relative to hip joint)
-X_CENTER = 0.008    # slightly forward of hip
-Z_CENTER = -0.070   # FIXED: lower to reach ground (was -0.065)
+# Smooth phase bump parameters
+PHASE_BUMP = 0.05         # rad — total phase offset to add
+BUMP_START = 1.9          # seconds — when to start adding
+BUMP_END   = 2.1          # seconds — when phase bump is fully applied
 
-# Foot trajectory amplitudes
-X_AMP    = 0.025    # forward-backward swing (increased from 0.020)
-Z_LIFT   = 0.010    # foot lift during swing (increased for clearance)
-
-# Trot pattern: diagonal legs in phase
-PHASE_OFFSET = np.array([0.0, np.pi, np.pi, 0.0])
+# Trot pattern
+PHASE = np.array([0.0, np.pi, np.pi, 0.0])
+KNEE_PHASE_OFFSET = -np.pi / 2
 
 # Joint limits
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
-def ik_2link(x, z, L1, L2):
-    """Solve 2-link planar IK for hip and knee angles.
-    x = forward, z = downward (negative = below hip).
-    """
-    d_sq = x * x + z * z
-    d = np.sqrt(d_sq)
-    d = np.clip(d, abs(L1 - L2) + 0.001, L1 + L2 - 0.001)
-    d_sq = d * d
-
-    cos_knee = (d_sq - L1 * L1 - L2 * L2) / (2 * L1 * L2)
-    cos_knee = np.clip(cos_knee, -1.0, 1.0)
-    knee = -np.arccos(cos_knee)
-
-    alpha = np.arctan2(x, -z)
-    beta = np.arctan2(L2 * np.sin(knee), L1 + L2 * np.cos(knee))
-    hip = alpha - beta
-
-    return hip, knee
-
-
 def get_action(time, sensor_data):
-    """Compute 8 joint targets from Cartesian foot trajectory (corrected)."""
+    """Compute 8 joint targets with smoothed phase bump."""
     TWO_PI = 2 * np.pi
-    phase_base = TWO_PI * FREQ * time
+
+    # Compute smooth phase bump (0 before BUMP_START, full after BUMP_END)
+    if time < BUMP_START:
+        bump = 0.0
+    elif time < BUMP_END:
+        # Cosine fade for smooth transition
+        frac = (time - BUMP_START) / (BUMP_END - BUMP_START)
+        bump = PHASE_BUMP * (1.0 - np.cos(np.pi * frac)) / 2.0
+    else:
+        bump = PHASE_BUMP
+
+    # Phase computation with bump
+    if time <= RAMP_START:
+        phase_base = TWO_PI * FREQ_START * time + bump
+    elif time <= RAMP_END:
+        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START + bump
+        dt = time - RAMP_START
+        ramp_dur = RAMP_END - RAMP_START
+        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
+    else:
+        ramp_dur = RAMP_END - RAMP_START
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2) + bump
+        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
     targets = np.zeros(8)
 
     for leg in range(4):
-        phi = phase_base + PHASE_OFFSET[leg]
-        sin_phi = np.sin(phi)
+        phi = phase_base + PHASE[leg]
 
-        # Foot x: forward during swing, backward during stance
-        x_foot = X_CENTER + X_AMP * sin_phi
-
-        # Foot z: on ground during stance, lifted during swing
-        if sin_phi > 0:
-            z_foot = Z_CENTER + Z_LIFT * sin_phi
-        else:
-            z_foot = Z_CENTER
-
-        hip_target, knee_target = ik_2link(x_foot, z_foot, L1, L2)
+        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
