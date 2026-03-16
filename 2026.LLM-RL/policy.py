@@ -2,12 +2,11 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 125): phase-gated stance push.
-# Apply extra backward hip push during stance phase (when sin(phi) < 0).
-# Uses smooth gating: push_factor = max(-sin(phi), 0) which is zero
-# during swing and peaks at maximum backward push. This amplifies the
-# pushing stroke without changing the swing stroke.
-# Note: touch sensors are always zero so contact detection doesn't work.
+# Strategy (iteration 126): third harmonic hip waveform.
+# Add 0.04*sin(3*phi) to create a slightly squarish waveform with
+# flatter peaks and steeper zero crossings. This gives more TIME at
+# maximum push position. Third harmonic has zero DC offset (no drift).
+# Base gait params at proven baseline.
 
 import numpy as np
 
@@ -25,8 +24,9 @@ HIP_AMP   = 0.25    # rad
 KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
-# Phase-gated push: extra hip push during stance (backward push phase)
-STANCE_PUSH = 0.02  # rad — extra backward push when sin(phi) < 0
+# Third harmonic: positive k makes waveform slightly more square
+# (flatter peaks = more time at max push/swing)
+HIP_HARMONIC_3 = 0.04  # coefficient for sin(3*phi)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -38,7 +38,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with phase-gated stance push."""
+    """Compute 8 joint targets with third-harmonic hip shaping."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
@@ -58,15 +58,11 @@ def get_action(time, sensor_data):
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        # Base sinusoidal trot
-        sin_phi = np.sin(phi)
-        hip_target  = HIP_INIT + HIP_AMP * sin_phi
-        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+        # Hip with third harmonic for squarish waveform
+        hip_wave = np.sin(phi) + HIP_HARMONIC_3 * np.sin(3 * phi)
+        hip_target = HIP_INIT + HIP_AMP * hip_wave
 
-        # Phase-gated push: amplify backward push during stance
-        # max(-sin(phi), 0) is positive only when hip is pushing backward
-        push_factor = max(-sin_phi, 0.0)
-        hip_target -= STANCE_PUSH * push_factor
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
