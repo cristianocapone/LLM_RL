@@ -2,11 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 128): KNEE_PHASE_OFFSET micro-adjust.
-# Change from -pi/2 (-1.5708) to -1.58 (-0.009 rad shift).
-# This very slightly delays the knee extension relative to hip,
-# which might improve ground contact timing.
-# All other params at baseline.
+# Strategy (iteration 129): KNEE_PHASE_OFFSET opposite direction.
+# Change from -pi/2 (-1.5708) to -1.56 (+0.011 rad shift).
+# This slightly advances the knee extension relative to hip.
 
 import numpy as np
 
@@ -28,7 +26,7 @@ KNEE_BIAS = -0.10   # rad
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
 
 # Slightly adjusted knee timing (baseline: -pi/2 = -1.5708)
-KNEE_PHASE_OFFSET = -1.58  # -0.009 rad from baseline
+KNEE_PHASE_OFFSET = -1.56  # +0.011 rad from baseline (-pi/2 = -1.5708)
 
 # Joint limits
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
