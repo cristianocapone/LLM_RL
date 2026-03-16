@@ -20,7 +20,7 @@ KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
 
 # Knee peaks slightly after hip
-KNEE_PHASE_OFFSET = -1.4  # was -pi/2 (-1.5708), slightly less offset
+KNEE_PHASE_OFFSET = -1.7  # was -pi/2 (-1.5708), slightly more offset
 
 # Joint limits (from dog.xml)
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
