@@ -12,9 +12,9 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (our best constant freq)
-FREQ_END   = 2.25   # Hz — final frequency (optimized)
+FREQ_END   = 2.28   # Hz — higher final frequency (was 2.25)
 RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
-RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (optimal)
+RAMP_END   = 4.0    # seconds — slow ramp to higher freq (gradual approach)
 
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
@@ -26,7 +26,7 @@ KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
 
 # Knee peaks slightly after hip
-KNEE_PHASE_OFFSET = -1.40  # rad — slightly shifted from -π/2 (≈-1.571) for better push-off timing
+KNEE_PHASE_OFFSET = -np.pi / 2
 
 # Joint limits (from dog.xml)
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
