@@ -2,58 +2,95 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 136): RAMP_END 3.0 → 3.05 (+0.05s).
-# Finest-grained RAMP_END change. Half of previous ±0.1 increments.
+# Strategy (iteration 137): Cartesian foot trajectory with IK.
+# Instead of separate hip/knee sinusoids, define a desired foot path
+# in the sagittal plane and solve inverse kinematics for joint angles.
+# Foot trajectory: backward slide during stance, elliptical lift during swing.
+# This ensures the foot follows a purposeful path rather than an
+# arbitrary joint-space oscillation.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS
+# ROBOT GEOMETRY (from dog.xml)
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz — baseline
-FREQ_END   = 2.25   # Hz — baseline
-RAMP_START = 2.0    # seconds — baseline
-RAMP_END   = 3.05   # seconds — barely longer (+0.05)
+L1 = 0.030   # upper leg length (hip to knee)
+L2 = 0.042   # lower leg length (knee to foot)
 
-HIP_INIT  = 0.30    # rad — baseline
-KNEE_INIT = -0.77   # rad — baseline
-HIP_AMP   = 0.25    # rad — baseline
-KNEE_AMP  = 0.20    # rad — baseline
-KNEE_BIAS = -0.10   # rad — baseline
+# ─────────────────────────────────────────────────────────────
+# FOOT TRAJECTORY PARAMETERS
+# ─────────────────────────────────────────────────────────────
+FREQ = 2.20   # Hz — gait frequency
 
-# Trot pattern
-PHASE = np.array([0.0, np.pi, np.pi, 0.0])
-KNEE_PHASE_OFFSET = -np.pi / 2
+# Foot trajectory center (relative to hip joint, in sagittal plane)
+X_CENTER = 0.005    # slightly forward of hip
+Z_CENTER = -0.065   # foot height below hip during stance
+
+# Foot trajectory amplitudes
+X_AMP    = 0.020    # forward-backward swing range (±20mm)
+Z_LIFT   = 0.008    # how high foot lifts during swing (8mm)
+
+# Trot pattern: diagonal legs in phase
+PHASE_OFFSET = np.array([0.0, np.pi, np.pi, 0.0])
 
 # Joint limits
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
-def get_action(time, sensor_data):
-    """Compute 8 joint targets with slightly earlier ramp start."""
-    TWO_PI = 2 * np.pi
+def ik_2link(x, z, L1, L2):
+    """Solve 2-link planar IK for hip and knee angles.
 
-    if time <= RAMP_START:
-        phase_base = TWO_PI * FREQ_START * time
-    elif time <= RAMP_END:
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
-        dt = time - RAMP_START
-        ramp_dur = RAMP_END - RAMP_START
-        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
-    else:
-        ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
-        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
+    (x, z) is foot position relative to hip joint.
+    x = forward, z = downward (negative = below hip).
+    Returns (hip_angle, knee_angle).
+    """
+    d_sq = x * x + z * z
+    d = np.sqrt(d_sq)
+
+    # Clamp to reachable workspace
+    d = np.clip(d, abs(L1 - L2) + 0.001, L1 + L2 - 0.001)
+    d_sq = d * d
+
+    # Knee angle (always negative for this robot)
+    cos_knee = (d_sq - L1 * L1 - L2 * L2) / (2 * L1 * L2)
+    cos_knee = np.clip(cos_knee, -1.0, 1.0)
+    knee = -np.arccos(cos_knee)  # negative knee
+
+    # Hip angle
+    alpha = np.arctan2(x, -z)  # angle from vertical to foot direction
+    beta = np.arctan2(L2 * np.sin(knee), L1 + L2 * np.cos(knee))
+    hip = alpha - beta
+
+    return hip, knee
+
+
+def get_action(time, sensor_data):
+    """Compute 8 joint targets from Cartesian foot trajectory."""
+    TWO_PI = 2 * np.pi
+    phase_base = TWO_PI * FREQ * time
 
     targets = np.zeros(8)
 
     for leg in range(4):
-        phi = phase_base + PHASE[leg]
+        phi = phase_base + PHASE_OFFSET[leg]
+        sin_phi = np.sin(phi)
 
-        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
-        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
+        # Foot trajectory in sagittal plane (x=forward, z=down)
+        x_foot = X_CENTER + X_AMP * sin_phi
 
+        # Foot height: stays at ground during stance, lifts during swing
+        # sin(phi) > 0 = swing phase (lift foot)
+        # sin(phi) < 0 = stance phase (foot on ground)
+        if sin_phi > 0:
+            z_foot = Z_CENTER + Z_LIFT * sin_phi  # lift up
+        else:
+            z_foot = Z_CENTER  # stay at ground level
+
+        # Solve inverse kinematics
+        hip_target, knee_target = ik_2link(x_foot, z_foot, L1, L2)
+
+        # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
 
