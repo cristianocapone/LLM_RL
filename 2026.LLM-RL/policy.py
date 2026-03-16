@@ -2,11 +2,12 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 102): clipped sine (trapezoidal) hip waveform.
-# Uses clip(1.5*sin(phi), -1, 1) to create flat plateaus at peak extension
-# and peak flexion. This gives the hip more TIME at full push and full
-# clearance positions, vs the sinusoidal which only passes through peaks.
-# Knee uses normal sine. Frequency ramp at proven baseline.
+# Strategy (iteration 103): second harmonic hip waveform.
+# Uses sin(phi) + 0.10*sin(2*phi) to create an asymmetric waveform:
+# - Fast forward swing (swing phase: foot moves forward quickly)
+# - Slow backward push (stance phase: foot pushes back slowly)
+# This mimics natural quadruped gaits where stance is longer than swing.
+# Smooth and continuous (no clipping artifacts). All other params at baseline.
 
 import numpy as np
 
@@ -24,9 +25,9 @@ HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude (proven)
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
-# Clipping factor: 1.5 means sin is scaled up then clipped to [-1,1]
-# This creates flat plateaus at the peaks (~1/3 of cycle at max/min)
-CLIP_FACTOR = 1.5
+# Second harmonic coefficient for asymmetric hip motion
+# Positive = fast forward swing, slow backward push
+HIP_HARMONIC_K = 0.10
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -40,7 +41,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with clipped-sine (trapezoidal) hip motion."""
+    """Compute 8 joint targets with second-harmonic hip asymmetry."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
@@ -60,11 +61,11 @@ def get_action(time, sensor_data):
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        # Clipped sine for hip: flat peaks at full extension/flexion
-        hip_wave = np.clip(CLIP_FACTOR * np.sin(phi), -1.0, 1.0)
+        # Asymmetric hip waveform: sin + second harmonic
+        hip_wave = np.sin(phi) + HIP_HARMONIC_K * np.sin(2 * phi)
         hip_target = HIP_INIT + HIP_AMP * hip_wave
 
-        # Normal sine for knee (keeps smooth knee motion)
+        # Normal sine for knee
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
