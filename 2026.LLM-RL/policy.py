@@ -2,10 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 104): increased KNEE_BIAS (-0.10 → -0.12).
-# More knee bend during stance creates a "spring-loaded" effect.
-# The knee has more range to extend and push, potentially increasing
-# stride power. Only this one param changed from baseline.
+# Strategy (iteration 105): two micro-changes from baseline.
+# KNEE_BIAS -0.10 → -0.11 (small extra knee bend, less drift than -0.12)
+# FREQ_END 2.25 → 2.26 (tiny frequency boost for extra strides)
 
 import numpy as np
 
@@ -13,7 +12,7 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (proven)
-FREQ_END   = 2.25   # Hz — final frequency (proven)
+FREQ_END   = 2.26   # Hz — tiny boost (was 2.25)
 RAMP_START = 2.0    # seconds — proven ramp timing
 RAMP_END   = 3.0    # seconds — proven ramp timing
 
@@ -21,7 +20,7 @@ HIP_INIT  = 0.30    # rad — base hip angle (proven)
 KNEE_INIT = -0.77   # rad — base knee angle (proven)
 HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude (proven)
-KNEE_BIAS = -0.12   # rad — more knee bend during stance (was -0.10)
+KNEE_BIAS = -0.11   # rad — slight extra knee bend (was -0.10)
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -35,7 +34,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with increased knee bend bias."""
+    """Compute 8 joint targets with micro-optimized params."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
