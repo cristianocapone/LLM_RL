@@ -2,30 +2,25 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 131): phase bump at ramp transition.
-# At t=RAMP_START, add a small phase offset (+0.05 rad) to change
-# the phase alignment between the constant-freq and ramping portions.
-# This changes WHEN in the gait cycle the frequency starts increasing.
-# All gait params at baseline.
+# Strategy (iteration 132): RAMP_START 2.0 → 1.9 (-0.1s).
+# Start frequency ramp 0.1s earlier = 0.1s more at peak frequency.
+# All other params at baseline. No phase bump.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
-# GAIT PARAMETERS (all baseline)
+# GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz
-FREQ_END   = 2.25   # Hz
-RAMP_START = 2.0    # seconds
-RAMP_END   = 3.0    # seconds
+FREQ_START = 2.18   # Hz — baseline
+FREQ_END   = 2.25   # Hz — baseline
+RAMP_START = 1.9    # seconds — slightly earlier (-0.1)
+RAMP_END   = 3.0    # seconds — baseline
 
-HIP_INIT  = 0.30    # rad
-KNEE_INIT = -0.77   # rad
-HIP_AMP   = 0.25    # rad
-KNEE_AMP  = 0.20    # rad
-KNEE_BIAS = -0.10   # rad
-
-# Phase bump at ramp transition
-PHASE_BUMP = 0.05   # rad — added at t=RAMP_START
+HIP_INIT  = 0.30    # rad — baseline
+KNEE_INIT = -0.77   # rad — baseline
+HIP_AMP   = 0.25    # rad — baseline
+KNEE_AMP  = 0.20    # rad — baseline
+KNEE_BIAS = -0.10   # rad — baseline
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -37,20 +32,19 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with phase bump at ramp transition."""
+    """Compute 8 joint targets with slightly earlier ramp start."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
         phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
-        # Add phase bump at ramp start
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START + PHASE_BUMP
+        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
         dt = time - RAMP_START
         ramp_dur = RAMP_END - RAMP_START
         phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
     else:
         ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2) + PHASE_BUMP
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
         phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
     targets = np.zeros(8)
