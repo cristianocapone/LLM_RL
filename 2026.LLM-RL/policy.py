@@ -12,8 +12,8 @@ import numpy as np
 GAIT_FREQ = 2.15    # Hz — step frequency (sweet spot)
 HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.80   # rad — base knee angle
-HIP_AMP   = 0.27    # rad — hip swing amplitude (was 0.25)
-KNEE_AMP  = 0.20    # rad — knee flex amplitude
+HIP_AMP   = 0.25    # rad — hip swing amplitude
+KNEE_AMP  = 0.23    # rad — knee flex amplitude (was 0.20)
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
