@@ -2,7 +2,7 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 139): smoothed phase bump at ramp transition.
+# Strategy (iteration 140): instant NEGATIVE phase bump at ramp.
 # Iteration 131 got 1.0945 with an instant +0.05 phase bump at t=2.0.
 # The discontinuity cost ~0.007 m. This version smoothly applies the
 # phase offset over 0.2s (from t=1.9 to t=2.1) using a cosine fade.
@@ -25,9 +25,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Smooth phase bump parameters
-PHASE_BUMP = 0.05         # rad — total phase offset to add
-BUMP_START = 1.9          # seconds — when to start adding
-BUMP_END   = 2.1          # seconds — when phase bump is fully applied
+PHASE_BUMP = -0.05        # rad — NEGATIVE phase offset (delay)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -39,30 +37,19 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with smoothed phase bump."""
+    """Compute 8 joint targets with instant negative phase bump at ramp start."""
     TWO_PI = 2 * np.pi
 
-    # Compute smooth phase bump (0 before BUMP_START, full after BUMP_END)
-    if time < BUMP_START:
-        bump = 0.0
-    elif time < BUMP_END:
-        # Cosine fade for smooth transition
-        frac = (time - BUMP_START) / (BUMP_END - BUMP_START)
-        bump = PHASE_BUMP * (1.0 - np.cos(np.pi * frac)) / 2.0
-    else:
-        bump = PHASE_BUMP
-
-    # Phase computation with bump
     if time <= RAMP_START:
-        phase_base = TWO_PI * FREQ_START * time + bump
+        phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START + bump
+        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START + PHASE_BUMP
         dt = time - RAMP_START
         ramp_dur = RAMP_END - RAMP_START
         phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
     else:
         ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2) + bump
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2) + PHASE_BUMP
         phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
     targets = np.zeros(8)
