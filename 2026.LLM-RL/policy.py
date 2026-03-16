@@ -2,10 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 97): tiny HIP_INIT increase (0.30 → 0.31).
-# Previous tests showed HIP_INIT=0.32 got 1.0920 (very close to best 1.1012).
-# Trying 0.31 as a smaller increment that might be the sweet spot.
-# All other params at proven best values.
+# Strategy (iteration 98): rear-biased amplitude ("rear-wheel drive").
+# Front legs get smaller hip amplitude (stable steering), rear legs get
+# larger hip amplitude (more drive/push). Like how dogs run — rear legs
+# provide most propulsion. All other params at proven baseline.
 
 import numpy as np
 
@@ -17,11 +17,14 @@ FREQ_END   = 2.25   # Hz — final frequency (proven)
 RAMP_START = 2.0    # seconds — when to start ramping frequency
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END
 
-HIP_INIT  = 0.31    # rad — slight forward shift (was 0.30)
+HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle
-HIP_AMP   = 0.25    # rad — hip swing amplitude
-KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.10   # rad — extra knee bend during stance
+
+# Different amplitudes for front vs rear legs
+FRONT_HIP_AMP = 0.22   # rad — smaller front swing (stable steering)
+REAR_HIP_AMP  = 0.28   # rad — larger rear swing (more push)
+KNEE_AMP      = 0.20   # rad — knee flex (same for all)
+KNEE_BIAS     = -0.10  # rad — extra knee bend during stance
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
@@ -33,11 +36,15 @@ KNEE_PHASE_OFFSET = -np.pi / 2
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
+# Per-leg hip amplitude: [FL, FR, RL, RR]
+HIP_AMP_PER_LEG = np.array([FRONT_HIP_AMP, FRONT_HIP_AMP, REAR_HIP_AMP, REAR_HIP_AMP])
+
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with slight forward hip bias."""
+    """Compute 8 joint targets with rear-biased hip amplitudes."""
     TWO_PI = 2 * np.pi
 
+    # ── Phase computation (frequency ramp) ──
     if time <= RAMP_START:
         phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
@@ -55,7 +62,9 @@ def get_action(time, sensor_data):
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
+        # Use per-leg hip amplitude
+        hip_amp = HIP_AMP_PER_LEG[leg]
+        hip_target  = HIP_INIT + hip_amp * np.sin(phi)
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
