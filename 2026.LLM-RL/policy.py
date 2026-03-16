@@ -9,13 +9,13 @@ import numpy as np
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS (best: 1.1012 m at FREQ_END=2.25)
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18    # Hz — starting frequency
+FREQ_START = 2.19    # Hz — starting frequency (was 2.18, extra speed early)
 FREQ_END   = 2.25    # Hz — final frequency (optimized)
 RAMP_START = 2.0     # seconds — when to start ramping
 RAMP_END   = 3.0     # seconds — when ramp finishes
 
 HIP_INIT  = 0.30    # rad — base hip angle
-KNEE_INIT = -0.76   # rad — base knee angle (re-optimizing for ramped freq)
+KNEE_INIT = -0.77   # rad — base knee angle (optimized)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
