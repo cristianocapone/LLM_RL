@@ -2,9 +2,10 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: high-frequency trot. Same proven base as exp 43 but with
-# aggressive frequency ramp to 2.40 Hz. More strides per second = more
-# distance. Keeping hip amplitude at proven 0.25 for stability.
+# Strategy: BOUNDING gait — front pair in phase, rear pair in phase,
+# front/rear in antiphase. This is how real dogs run fast.
+# Completely different from the trot (diagonal pairs) used in all
+# previous experiments. Using proven frequency and conservative amplitude.
 
 import numpy as np
 
@@ -12,8 +13,8 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (proven stable)
-FREQ_END   = 2.40   # Hz — final frequency (was 2.25 — pushing higher)
-RAMP_START = 1.5    # seconds — start ramping earlier to use high freq longer
+FREQ_END   = 2.25   # Hz — final frequency (proven)
+RAMP_START = 2.0    # seconds — when to start ramping frequency
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END
 
 HIP_INIT  = 0.30    # rad — base hip angle
@@ -22,8 +23,9 @@ HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
-# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
-PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
+# BOUND pattern: front legs together (FL+FR), rear legs together (RL+RR)
+# Front and rear in antiphase — when front pushes, rear swings forward
+PHASE = np.array([0.0, 0.0, np.pi, np.pi])  # FL, FR, RL, RR
 
 # Knee peaks slightly after hip
 KNEE_PHASE_OFFSET = -np.pi / 2
@@ -34,7 +36,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with aggressive frequency ramp."""
+    """Compute 8 joint targets for a bounding gait."""
     TWO_PI = 2 * np.pi
 
     if time <= RAMP_START:
