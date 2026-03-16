@@ -2,7 +2,7 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 146): phase bump +0.11 at ramp start.
+# Strategy (iteration 147): phase bump +0.105 (fine-tuning peak).
 # Non-monotonic landscape: 0→1.101, 0.02→1.055, 0.05→1.095.
 # Trying larger bump to search for a resonance peak above baseline.
 # All gait params at baseline.
@@ -24,7 +24,7 @@ KNEE_AMP  = 0.20    # rad
 KNEE_BIAS = -0.10   # rad
 
 # Phase bump at ramp transition
-PHASE_BUMP = 0.11   # rad — checking right side of peak at 0.10
+PHASE_BUMP = 0.105  # rad — fine-tuning peak (0.10 was KEEP)
 
 # Trot pattern
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])
