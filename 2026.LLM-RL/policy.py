@@ -31,7 +31,7 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 # Stage 4: constant at F2
 F0 = 2.18   # Hz — initial frequency
 F1 = 2.25   # Hz — after first ramp
-F2 = 2.28   # Hz — after second ramp
+F2 = 2.26   # Hz — after second ramp (was 2.28)
 T1_START = 2.0   # first ramp start
 T1_END   = 3.0   # first ramp end
 T2_START = 4.0   # second ramp start
