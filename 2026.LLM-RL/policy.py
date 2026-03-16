@@ -12,7 +12,7 @@ import numpy as np
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
 FREQ_START = 2.18   # Hz — starting frequency (our best constant freq)
-FREQ_END   = 2.25   # Hz — final frequency (was 2.22)
+FREQ_END   = 2.28   # Hz — final frequency (was 2.25)
 RAMP_START = 2.0    # seconds — when to start ramping frequency
 RAMP_END   = 4.0    # seconds — when frequency reaches FREQ_END
 
