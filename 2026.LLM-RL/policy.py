@@ -1,30 +1,29 @@
 # policy.py — Control policy for the dog robot.
-# This is the ONLY file the agent modifies.
+# This is the ONLY file the agent modifiers.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 108): KNEE_AMP 0.20 → 0.22 (single change).
-# Earlier experiments combined KNEE_AMP=0.22 with HIP_INIT=0.32 and
-# got 1.0920 (very close to best). Testing KNEE_AMP=0.22 ALONE to see
-# if the knee boost helps without the hip-induced lateral drift.
+# Strategy (iteration 109): PACE GAIT.
+# Same-side legs move together: FL+RL in phase, FR+RR in phase.
+# Pacing can be faster than trotting for some morphologies because it
+# eliminates diagonal torque coupling. Using conservative params to
+# avoid the roll instability that pacing is prone to.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz — starting frequency (proven)
-FREQ_END   = 2.25   # Hz — final frequency (proven)
-RAMP_START = 2.0    # seconds — proven ramp timing
-RAMP_END   = 3.0    # seconds — proven ramp timing
+FREQ = 2.00   # Hz — lower frequency for stability in new gait
 
-HIP_INIT  = 0.30    # rad — base hip angle (proven)
-KNEE_INIT = -0.77   # rad — base knee angle (proven)
-HIP_AMP   = 0.25    # rad — hip swing amplitude (proven)
-KNEE_AMP  = 0.22    # rad — slightly more knee flex (was 0.20)
+HIP_INIT  = 0.30    # rad — base hip angle
+KNEE_INIT = -0.77   # rad — base knee angle
+HIP_AMP   = 0.22    # rad — slightly smaller hip swing for stability
+KNEE_AMP  = 0.18    # rad — conservative knee flex
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
-# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
-PHASE = np.array([0.0, np.pi, np.pi, 0.0])
+# Pace pattern: same-side legs in phase
+# FL and RL move together, FR and RR move together but in antiphase
+PHASE = np.array([0.0, np.pi, 0.0, np.pi])  # [FL, FR, RL, RR]
 
 # Knee peaks slightly after hip
 KNEE_PHASE_OFFSET = -np.pi / 2
@@ -35,20 +34,9 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with increased knee amplitude."""
+    """Compute 8 joint targets with pace gait pattern."""
     TWO_PI = 2 * np.pi
-
-    if time <= RAMP_START:
-        phase_base = TWO_PI * FREQ_START * time
-    elif time <= RAMP_END:
-        phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
-        dt = time - RAMP_START
-        ramp_dur = RAMP_END - RAMP_START
-        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
-    else:
-        ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
-        phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
+    phase_base = TWO_PI * FREQ * time
 
     targets = np.zeros(8)
 
