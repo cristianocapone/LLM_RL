@@ -14,13 +14,13 @@ HIP_INIT  = 0.30    # rad — base hip angle
 KNEE_INIT = -0.77   # rad — base knee angle (optimized)
 HIP_AMP   = 0.25    # rad — hip swing amplitude
 KNEE_AMP  = 0.20    # rad — knee flex amplitude
-KNEE_BIAS = -0.12   # rad — extra knee bend during stance (was -0.10, more bend)
+KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
 PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
 
 # Knee peaks slightly after hip
-KNEE_PHASE_OFFSET = -np.pi / 2
+KNEE_PHASE_OFFSET = -1.4  # was -pi/2 (-1.5708), slightly less offset
 
 # Joint limits (from dog.xml)
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
