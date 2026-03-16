@@ -2,24 +2,25 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 96): higher frequency + smaller amplitude.
-# Trade stride length for stride rate: slightly smaller steps (HIP_AMP 0.24)
-# but faster turnover (2.20→2.30 Hz). More total strides in 8 seconds.
+# Strategy (iteration 97): tiny HIP_INIT increase (0.30 → 0.31).
+# Previous tests showed HIP_INIT=0.32 got 1.0920 (very close to best 1.1012).
+# Trying 0.31 as a smaller increment that might be the sweet spot.
+# All other params at proven best values.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.20   # Hz — slightly higher start
-FREQ_END   = 2.30   # Hz — higher end frequency for more strides
-RAMP_START = 1.5    # seconds — ramp earlier for more time at high freq
+FREQ_START = 2.18   # Hz — starting frequency (proven)
+FREQ_END   = 2.25   # Hz — final frequency (proven)
+RAMP_START = 2.0    # seconds — when to start ramping frequency
 RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END
 
-HIP_INIT  = 0.30    # rad — base hip angle
+HIP_INIT  = 0.31    # rad — slight forward shift (was 0.30)
 KNEE_INIT = -0.77   # rad — base knee angle
-HIP_AMP   = 0.24    # rad — slightly smaller for stability at higher freq
-KNEE_AMP  = 0.19    # rad — slightly smaller knee flex
+HIP_AMP   = 0.25    # rad — hip swing amplitude
+KNEE_AMP  = 0.20    # rad — knee flex amplitude
 KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
 # Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
@@ -34,10 +35,9 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with high-freq small-amplitude trot."""
+    """Compute 8 joint targets with slight forward hip bias."""
     TWO_PI = 2 * np.pi
 
-    # ── Phase computation (frequency ramp) ──
     if time <= RAMP_START:
         phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
@@ -58,7 +58,6 @@ def get_action(time, sensor_data):
         hip_target  = HIP_INIT + HIP_AMP * np.sin(phi)
         knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
-        # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
         knee_target = np.clip(knee_target, KNEE_MIN, KNEE_MAX)
 
