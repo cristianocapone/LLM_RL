@@ -2,37 +2,31 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy: TIME-VARYING AMPLITUDE trot. Pure open-loop, no feedback.
-# Insight: the best policy (exp 43) uses constant amplitude throughout,
-# but the robot has more momentum in later seconds. By ramping HIP_AMP
-# from 0.22 (safe startup) to 0.28 (powerful cruise), we can push harder
-# in the second half without risking early instability.
-# Frequency ramp stays identical to the best.
+# Strategy: rear-biased trot. Same as best (exp 43) except hip amplitude
+# is split: front legs 0.23, rear legs 0.27. Average is still 0.25.
+# Biomechanics insight: real dogs push mostly with rear legs.
 
 import numpy as np
 
 # ─────────────────────────────────────────────────────────────
 # GAIT PARAMETERS
 # ─────────────────────────────────────────────────────────────
-FREQ_START = 2.18   # Hz — starting frequency (proven)
-FREQ_END   = 2.25   # Hz — same as best (don't push freq AND amplitude)
-RAMP_START = 2.0    # seconds — when to start ramping frequency
-RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END
+FREQ_START = 2.18   # Hz — starting frequency (our best constant freq)
+FREQ_END   = 2.25   # Hz — final frequency (optimized)
+RAMP_START = 2.0    # seconds — when to start ramping frequency (optimized)
+RAMP_END   = 3.0    # seconds — when frequency reaches FREQ_END (was 4.0)
 
-HIP_INIT  = 0.30    # rad — base hip angle (proven)
-KNEE_INIT = -0.77   # rad — base knee angle (proven)
-KNEE_BIAS = -0.10   # rad — extra knee bend during stance (proven)
+HIP_INIT  = 0.30    # rad — base hip angle
+KNEE_INIT = -0.77   # rad — base knee angle (optimized)
+# Rear-biased hip amplitude: rear legs push harder, front legs stabilize
+# Average is still 0.25 rad (same total energy as best)
+HIP_AMP_FRONT = 0.23  # rad — front legs: slightly smaller for stability
+HIP_AMP_REAR  = 0.27  # rad — rear legs: slightly bigger for propulsion
+KNEE_AMP  = 0.20    # rad — knee flex amplitude (unchanged)
+KNEE_BIAS = -0.10   # rad — extra knee bend during stance
 
-# Amplitude ramp: start conservative, end powerful
-HIP_AMP_START  = 0.22   # rad — smaller steps during acceleration
-HIP_AMP_END    = 0.28   # rad — bigger steps once robot has momentum
-KNEE_AMP_START = 0.18   # rad — matching knee flex
-KNEE_AMP_END   = 0.22   # rad — matching knee flex
-AMP_RAMP_START = 1.5    # seconds — start ramping amplitude
-AMP_RAMP_END   = 3.5    # seconds — full amplitude by this time
-
-# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase
-PHASE = np.array([0.0, np.pi, np.pi, 0.0])
+# Trot pattern: diagonal legs in phase (FL+RR), opposite pair in antiphase (FR+RL)
+PHASE = np.array([0.0, np.pi, np.pi, 0.0])  # per-leg hip phase offsets
 
 # Knee peaks slightly after hip
 KNEE_PHASE_OFFSET = -np.pi / 2
@@ -43,48 +37,39 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 
 def get_action(time, sensor_data):
-    """Compute 8 joint targets with time-varying stride amplitude."""
+    """Compute 8 joint targets with delayed frequency ramp."""
+    # Compute phase by integrating the time-varying frequency
+    # Three regions: constant at FREQ_START, linear ramp, constant at FREQ_END
     TWO_PI = 2 * np.pi
 
-    # ── Phase computation (same frequency ramp as best) ──────────
     if time <= RAMP_START:
+        # Constant frequency region
         phase_base = TWO_PI * FREQ_START * time
     elif time <= RAMP_END:
+        # Phase up to ramp start
         phase_at_ramp_start = TWO_PI * FREQ_START * RAMP_START
+        # Ramp region: linear interpolation from FREQ_START to FREQ_END
         dt = time - RAMP_START
         ramp_dur = RAMP_END - RAMP_START
-        phase_base = phase_at_ramp_start + TWO_PI * (
-            FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur)
-        )
+        # Integral of linearly varying freq: f0*dt + (f1-f0)*dt²/(2*ramp_dur)
+        phase_base = phase_at_ramp_start + TWO_PI * (FREQ_START * dt + (FREQ_END - FREQ_START) * dt**2 / (2 * ramp_dur))
     else:
+        # Phase up to ramp end
         ramp_dur = RAMP_END - RAMP_START
-        phase_at_ramp_end = TWO_PI * (
-            FREQ_START * RAMP_START + FREQ_START * ramp_dur +
-            (FREQ_END - FREQ_START) * ramp_dur / 2
-        )
+        phase_at_ramp_end = TWO_PI * (FREQ_START * RAMP_START + FREQ_START * ramp_dur + (FREQ_END - FREQ_START) * ramp_dur / 2)
+        # Constant frequency region
         phase_base = phase_at_ramp_end + TWO_PI * FREQ_END * (time - RAMP_END)
 
-    # ── Amplitude ramp: smooth transition from conservative to powerful ──
-    if time <= AMP_RAMP_START:
-        amp_frac = 0.0
-    elif time <= AMP_RAMP_END:
-        amp_frac = (time - AMP_RAMP_START) / (AMP_RAMP_END - AMP_RAMP_START)
-    else:
-        amp_frac = 1.0
+    # Per-leg hip amplitude: front legs (0,1) smaller, rear legs (2,3) bigger
+    hip_amps = [HIP_AMP_FRONT, HIP_AMP_FRONT, HIP_AMP_REAR, HIP_AMP_REAR]
 
-    hip_amp  = HIP_AMP_START  + (HIP_AMP_END  - HIP_AMP_START)  * amp_frac
-    knee_amp = KNEE_AMP_START + (KNEE_AMP_END - KNEE_AMP_START) * amp_frac
-
-    # ── Generate joint targets ────────────────────────────────────
     targets = np.zeros(8)
 
     for leg in range(4):
         phi = phase_base + PHASE[leg]
 
-        hip_target  = HIP_INIT + hip_amp * np.sin(phi)
-        knee_target = KNEE_INIT + KNEE_BIAS + knee_amp * np.sin(
-            2 * phi + KNEE_PHASE_OFFSET
-        )
+        hip_target  = HIP_INIT + hip_amps[leg] * np.sin(phi)
+        knee_target = KNEE_INIT + KNEE_BIAS + KNEE_AMP * np.sin(2 * phi + KNEE_PHASE_OFFSET)
 
         # Clip to joint limits
         hip_target  = np.clip(hip_target,  HIP_MIN,  HIP_MAX)
