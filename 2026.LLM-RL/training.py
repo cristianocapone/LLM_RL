@@ -320,13 +320,13 @@ class DogEnv:
         up_z = 1.0 - 2.0 * (x*x + y*y)
         reward += 0.5 * max(up_z, 0.0)
 
-        # Forward velocity bonus — no dt multiplication so it's meaningful vs survival reward
-        # At 0.08 m/s: 2.0*0.08 = 0.16 per step, 0.16*800 = 128/episode (~9% of total)
-        reward += 2.0 * max(vx, 0.0)
+        # Forward velocity bonus — moderate to not destabilize (iter15: 2.0 caused crashes)
+        # At 0.08 m/s: 0.5*0.08 = 0.04 per step, 0.04*800 = 32/episode (~2.3% of total)
+        reward += 0.5 * max(vx, 0.0)
 
-        # Lateral drift penalty (no dt so it balances the forward reward)
+        # Lateral drift penalty (proportional to forward reward)
         vy = self.data.qvel[1]
-        reward -= 1.0 * abs(vy)
+        reward -= 0.3 * abs(vy)
 
         # Small action smoothness penalty
         action_penalty = np.sum(action_raw ** 2) * 0.005
