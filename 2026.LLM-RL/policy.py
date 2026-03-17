@@ -23,7 +23,7 @@ BOOST_START = 3.0
 
 # Random perturbation: smooth low-freq sine modulation per joint
 # Each joint gets a sine wave perturbation at a random freq/phase
-np.random.seed(42)
+np.random.seed(7)
 PERTURB_AMP = 0.0008  # very small perturbation amplitude
 N_JOINTS = 8
 _perturb_freq = np.random.uniform(0.3, 1.5, N_JOINTS)   # Hz
