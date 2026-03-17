@@ -776,10 +776,14 @@ def train():
     if os.path.exists(norm_path):
         try:
             norm_data = np.load(norm_path)
-            obs_norm.mean = norm_data["mean"].astype(np.float64)
-            obs_norm.var = norm_data["var"].astype(np.float64)
-            obs_norm.count = 10000.0  # pretend we've seen many samples (avoids rapid drift)
-            print("Loaded observation normalizer from previous run.")
+            loaded_mean = norm_data["mean"].astype(np.float64)
+            if loaded_mean.shape[0] == OBS_DIM:
+                obs_norm.mean = loaded_mean
+                obs_norm.var = norm_data["var"].astype(np.float64)
+                obs_norm.count = 10000.0  # pretend we've seen many samples
+                print("Loaded observation normalizer from previous run.")
+            else:
+                print(f"Normalizer dim mismatch ({loaded_mean.shape[0]} vs {OBS_DIM}) — starting fresh.")
         except Exception:
             print("Could not load normalizer — starting fresh.")
 
