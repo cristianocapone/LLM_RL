@@ -26,7 +26,7 @@ SUBSTEPS = 5                 # physics substeps per control step
 # PPO hyperparameters
 GAMMA = 0.99                # discount factor
 GAE_LAMBDA = 0.95           # GAE lambda for advantage estimation
-CLIP_EPS = 0.2              # PPO clipping epsilon
+CLIP_EPS = 0.15             # PPO clipping (reduced from 0.2 — iter8 clip_frac too high ~0.5)
 LR = 3e-4                   # learning rate (back to 3e-4 — iter3 updates were too conservative)
 ENTROPY_COEF = 0.001        # entropy bonus (reduced from 0.01 — iter1 std exploded)
 VALUE_COEF = 0.5            # value loss coefficient
@@ -84,7 +84,11 @@ REPORT_PATH = os.path.join(_dir, "agent_utils", "training_report.json")
 # NETWORK ARCHITECTURE (must match policy.py)
 # ─────────────────────────────────────────────────────────────
 class PolicyNet(nn.Module):
-    """Actor network: obs -> action mean (tanh-squashed to [-1,1])."""
+    """Actor network: obs -> residual action mean (tanh-squashed to [-1,1]).
+
+    Last layer is zero-initialized so the initial output is exactly [0,...,0].
+    This means the policy starts as pure CPG with no residual.
+    """
 
     def __init__(self, obs_dim=OBS_DIM, act_dim=ACT_DIM, hidden=128):
         super().__init__()
@@ -96,6 +100,10 @@ class PolicyNet(nn.Module):
             nn.Linear(hidden, act_dim),
             nn.Tanh(),
         )
+        # Zero-init the last linear layer so residual starts at 0
+        with torch.no_grad():
+            self.net[-2].weight.zero_()  # -2 because -1 is Tanh
+            self.net[-2].bias.zero_()
 
     def forward(self, x):
         return self.net(x)
