@@ -2,9 +2,9 @@
 # This is the ONLY file the agent modifies.
 # It must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 #
-# Strategy (iteration 181): proven boosts + global knee bias shift.
-# Lookup + hip 0.002 + knee 0.001 after t=3.0 (proven 1.1423).
-# PLUS: constant +0.0005 on all knee targets throughout entire walk.
+# Strategy (iteration 182): replay exp 175 lookup (1.1423 base) + hip 0.001.
+# The lookup already has the phase bump + original boosts baked in.
+# Add a SMALLER additional hip boost (+0.001) to avoid over-pushing.
 
 import numpy as np
 import os
@@ -14,9 +14,7 @@ _ctrl = np.load(os.path.join(_dir, 'agent_utils', 'best_ctrl.npy'))
 _time = np.load(os.path.join(_dir, 'agent_utils', 'best_time.npy'))
 _dt = _time[1] - _time[0]
 
-HIP_BOOST   = 0.002   # after t=3
-KNEE_BOOST  = 0.001   # after t=3
-KNEE_GLOBAL = 0.0005  # constant shift on all knee targets
+HIP_BOOST  = 0.001  # smaller since lookup already has boosts
 BOOST_START = 3.0
 
 HIP_MIN,  HIP_MAX  = -0.398,  0.998
@@ -28,15 +26,9 @@ def get_action(time, sensor_data):
     idx = min(idx, len(_ctrl) - 1)
     targets = _ctrl[idx].copy()
 
-    # Global knee adjustment
-    for leg in range(4):
-        targets[leg * 2 + 1] += KNEE_GLOBAL
-
-    # Post-ramp boosts
     if time > BOOST_START:
         for leg in range(4):
             targets[leg * 2] += HIP_BOOST
-            targets[leg * 2 + 1] += KNEE_BOOST
 
     for leg in range(4):
         targets[leg * 2]     = np.clip(targets[leg * 2],     HIP_MIN,  HIP_MAX)
