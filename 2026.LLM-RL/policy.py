@@ -24,7 +24,7 @@ ACT_DIM = 8
 class PolicyNet(torch.nn.Module):
     """Simple MLP policy: obs -> joint targets."""
 
-    def __init__(self, obs_dim=OBS_DIM, act_dim=ACT_DIM, hidden=64):
+    def __init__(self, obs_dim=OBS_DIM, act_dim=ACT_DIM, hidden=128):
         super().__init__()
         self.net = torch.nn.Sequential(
             torch.nn.Linear(obs_dim, hidden),

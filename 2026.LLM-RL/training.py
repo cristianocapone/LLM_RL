@@ -73,7 +73,7 @@ REPORT_PATH = os.path.join(_dir, "agent_utils", "training_report.json")
 class PolicyNet(nn.Module):
     """Actor network: obs -> action mean (tanh-squashed to [-1,1])."""
 
-    def __init__(self, obs_dim=OBS_DIM, act_dim=ACT_DIM, hidden=64):
+    def __init__(self, obs_dim=OBS_DIM, act_dim=ACT_DIM, hidden=128):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(obs_dim, hidden),
@@ -91,7 +91,7 @@ class PolicyNet(nn.Module):
 class ValueNet(nn.Module):
     """Critic network: obs -> scalar value estimate."""
 
-    def __init__(self, obs_dim=OBS_DIM, hidden=64):
+    def __init__(self, obs_dim=OBS_DIM, hidden=128):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(obs_dim, hidden),
@@ -256,7 +256,9 @@ class DogEnv:
         up_z = 1.0 - 2.0 * (x*x + y*y)  # z-component of body's up vector
         reward += 0.5 * max(up_z, 0.0)
 
-        done = fell or (t >= SIM_DURATION)
+        # No early termination — always run full 8 seconds.
+        # This gives the policy more data to learn from (iter1-4 had very short episodes).
+        done = (t >= SIM_DURATION)
         info = {"forward_distance": self.data.qpos[0], "fell": fell, "time": t}
 
         return obs, reward, done, info
@@ -780,7 +782,7 @@ def train():
         "max_grad_norm": MAX_GRAD_NORM,
         "batch_size": BATCH_SIZE,
         "n_epochs": N_EPOCHS,
-        "network": "MLP 2x64 tanh",
+        "network": "MLP 2x128 tanh",
         "obs_dim": OBS_DIM,
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
