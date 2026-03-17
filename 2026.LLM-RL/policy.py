@@ -16,9 +16,9 @@ HIP_INIT = 0.30
 KNEE_INIT = -0.80
 
 # CPG parameters (must match training.py)
-CPG_FREQ = 2.18
 CPG_HIP_AMP = 0.25
 CPG_KNEE_AMP = 0.20
+CPG_KNEE_BIAS = -0.10
 CPG_KNEE_PHASE = -np.pi / 2
 CPG_RAMP_START = 2.0
 CPG_RAMP_END = 3.0
@@ -78,7 +78,12 @@ if os.path.exists(NORM_PATH):
 
 
 def cpg_targets(t):
-    """Generate base trot gait targets from CPG."""
+    """Generate base trot gait targets from CPG.
+    Knee oscillates at 2x hip frequency with bias for push-off.
+    Amplitude ramps up over first 1.0s for stability."""
+    AMP_RAMP_TIME = 1.0
+    amp_scale = min(t / AMP_RAMP_TIME, 1.0) if AMP_RAMP_TIME > 0 else 1.0
+
     if t < CPG_RAMP_START:
         freq = CPG_FREQ_START
     elif t < CPG_RAMP_END:
@@ -90,15 +95,19 @@ def cpg_targets(t):
     phi1 = 2.0 * np.pi * freq * t
     phi2 = phi1 + np.pi
 
+    h_amp = CPG_HIP_AMP * amp_scale
+    k_amp = CPG_KNEE_AMP * amp_scale
+    k_bias = CPG_KNEE_BIAS * amp_scale
+
     targets = np.array([
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),
+        HIP_INIT + h_amp * np.sin(phi1),
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi1 + CPG_KNEE_PHASE),
+        HIP_INIT + h_amp * np.sin(phi2),
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi2 + CPG_KNEE_PHASE),
+        HIP_INIT + h_amp * np.sin(phi2),
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi2 + CPG_KNEE_PHASE),
+        HIP_INIT + h_amp * np.sin(phi1),
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi1 + CPG_KNEE_PHASE),
     ], dtype=np.float32)
 
     return targets, phi1

@@ -51,13 +51,13 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 # CPG (Central Pattern Generator) base gait parameters
 # These come from the best hand-tuned iterations (~1.14m forward distance)
-CPG_FREQ = 2.18            # trot frequency (Hz)
 CPG_HIP_AMP = 0.25         # hip oscillation amplitude
-CPG_KNEE_AMP = 0.20        # knee oscillation amplitude
-CPG_KNEE_PHASE = -np.pi/2  # knee phase offset (lag behind hip)
+CPG_KNEE_AMP = 0.20        # knee oscillation amplitude (at 2x hip frequency)
+CPG_KNEE_BIAS = -0.10      # knee offset for crouched stance push-off
+CPG_KNEE_PHASE = -np.pi/2  # knee phase offset relative to hip
 CPG_RAMP_START = 2.0       # frequency ramp start time
 CPG_RAMP_END = 3.0         # frequency ramp end time
-CPG_FREQ_START = 2.18      # initial frequency
+CPG_FREQ_START = 2.18      # initial frequency (Hz)
 CPG_FREQ_END = 2.25        # final frequency after ramp
 RESIDUAL_SCALE = 0.1       # NN output is scaled by this before adding to CPG
 
@@ -156,7 +156,12 @@ def cpg_targets(t):
 
     Returns an array of 8 joint targets (in joint space, not [-1,1]).
     Diagonal legs move in phase: (FL, RR) and (FR, RL).
+    Knee oscillates at 2x hip frequency (double bounce for push-off).
     """
+    # Amplitude ramp-up: start gentle, reach full amplitude at 1.0s
+    AMP_RAMP_TIME = 1.0
+    amp_scale = min(t / AMP_RAMP_TIME, 1.0) if AMP_RAMP_TIME > 0 else 1.0
+
     # Frequency ramp: smoothly increase from start to end frequency
     if t < CPG_RAMP_START:
         freq = CPG_FREQ_START
@@ -171,15 +176,21 @@ def cpg_targets(t):
     # Phase for diagonal pair 2 (FR, RL) — half cycle offset for trot
     phi2 = phi1 + np.pi
 
+    # Hip: oscillates at base frequency (ramped amplitude)
+    # Knee: oscillates at 2x base frequency with bias and phase offset
+    h_amp = CPG_HIP_AMP * amp_scale
+    k_amp = CPG_KNEE_AMP * amp_scale
+    k_bias = CPG_KNEE_BIAS * amp_scale
+
     targets = np.array([
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),                        # FL_hip
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),     # FL_knee
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),                        # FR_hip
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),     # FR_knee
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),                        # RL_hip
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),     # RL_knee
-        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),                        # RR_hip
-        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),     # RR_knee
+        HIP_INIT + h_amp * np.sin(phi1),                                # FL_hip
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi1 + CPG_KNEE_PHASE),  # FL_knee
+        HIP_INIT + h_amp * np.sin(phi2),                                # FR_hip
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi2 + CPG_KNEE_PHASE),  # FR_knee
+        HIP_INIT + h_amp * np.sin(phi2),                                # RL_hip
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi2 + CPG_KNEE_PHASE),  # RL_knee
+        HIP_INIT + h_amp * np.sin(phi1),                                # RR_hip
+        KNEE_INIT + k_bias + k_amp * np.sin(2*phi1 + CPG_KNEE_PHASE),  # RR_knee
     ], dtype=np.float32)
 
     return targets, phi1  # return phase for observation
