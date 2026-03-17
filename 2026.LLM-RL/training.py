@@ -741,11 +741,15 @@ def train():
     # Start more conservative than default 0.0 (std=1.0) — iter1 had std explode to 24
     log_std = nn.Parameter(torch.full((ACT_DIM,), LOG_STD_INIT, device=device))
 
-    # Start fresh — don't load old weights (iter1-2 models were garbage)
-    # if os.path.exists(MODEL_PATH):
-    #     policy.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
-    #     print("Loaded existing model weights — continuing training.")
-    print("Starting with fresh random weights.")
+    # Continue training from previous model (architecture stable since iter 7)
+    if os.path.exists(MODEL_PATH):
+        try:
+            policy.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
+            print("Loaded existing model weights — continuing training.")
+        except RuntimeError:
+            print("Model shape mismatch — starting with fresh weights.")
+    else:
+        print("No previous model — starting with fresh zero-init weights.")
 
     optimizer = optim.Adam(
         list(policy.parameters()) + list(value_fn.parameters()) + [log_std],
