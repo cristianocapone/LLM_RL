@@ -49,8 +49,21 @@ TRUNK_HEIGHT = 0.10
 HIP_MIN, HIP_MAX = -0.398, 0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
+# CPG (Central Pattern Generator) base gait parameters
+# These come from the best hand-tuned iterations (~1.14m forward distance)
+CPG_FREQ = 2.18            # trot frequency (Hz)
+CPG_HIP_AMP = 0.25         # hip oscillation amplitude
+CPG_KNEE_AMP = 0.20        # knee oscillation amplitude
+CPG_KNEE_PHASE = -np.pi/2  # knee phase offset (lag behind hip)
+CPG_RAMP_START = 2.0       # frequency ramp start time
+CPG_RAMP_END = 3.0         # frequency ramp end time
+CPG_FREQ_START = 2.18      # initial frequency
+CPG_FREQ_END = 2.25        # final frequency after ramp
+RESIDUAL_SCALE = 0.1       # NN output is scaled by this before adding to CPG
+
 # Observation and action dimensions
-OBS_DIM = 27  # time(1) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4)
+# obs = time(1) + sin_phase(1) + cos_phase(1) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) = 29
+OBS_DIM = 29
 ACT_DIM = 8
 
 # Number of bins for the training curve in the report
@@ -136,6 +149,43 @@ class RunningNormalizer:
 
 
 # ─────────────────────────────────────────────────────────────
+# CPG GAIT GENERATOR
+# ─────────────────────────────────────────────────────────────
+def cpg_targets(t):
+    """Generate base trot gait targets from CPG.
+
+    Returns an array of 8 joint targets (in joint space, not [-1,1]).
+    Diagonal legs move in phase: (FL, RR) and (FR, RL).
+    """
+    # Frequency ramp: smoothly increase from start to end frequency
+    if t < CPG_RAMP_START:
+        freq = CPG_FREQ_START
+    elif t < CPG_RAMP_END:
+        alpha = (t - CPG_RAMP_START) / (CPG_RAMP_END - CPG_RAMP_START)
+        freq = CPG_FREQ_START + alpha * (CPG_FREQ_END - CPG_FREQ_START)
+    else:
+        freq = CPG_FREQ_END
+
+    # Phase for diagonal pair 1 (FL, RR)
+    phi1 = 2.0 * np.pi * freq * t
+    # Phase for diagonal pair 2 (FR, RL) — half cycle offset for trot
+    phi2 = phi1 + np.pi
+
+    targets = np.array([
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),                        # FL_hip
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),     # FL_knee
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),                        # FR_hip
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),     # FR_knee
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),                        # RL_hip
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),     # RL_knee
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),                        # RR_hip
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),     # RR_knee
+    ], dtype=np.float32)
+
+    return targets, phi1  # return phase for observation
+
+
+# ─────────────────────────────────────────────────────────────
 # ENVIRONMENT WRAPPER
 # ─────────────────────────────────────────────────────────────
 class DogEnv:
@@ -178,8 +228,11 @@ class DogEnv:
         return self._get_obs()
 
     def _get_obs(self):
-        """Build observation vector: time + sensors."""
+        """Build observation vector: time + phase + sensors."""
         t = self.data.time - self.walk_start_time
+
+        # Get CPG phase for observation (helps NN know where in gait cycle we are)
+        _, phi = cpg_targets(t)
 
         joint_pos_names = [
             "FL_hip_pos", "FL_knee_pos", "FR_hip_pos", "FR_knee_pos",
@@ -193,6 +246,7 @@ class DogEnv:
 
         obs = np.concatenate([
             [t],
+            [np.sin(phi), np.cos(phi)],  # phase features for the NN
             self._read_sensor("imu_gyro"),
             self._read_sensor("imu_acc"),
             np.array([self._read_sensor(n)[0] for n in joint_pos_names]),
@@ -203,12 +257,19 @@ class DogEnv:
         return obs
 
     def step(self, action_raw):
-        """Take one control step. action_raw is in [-1, 1], scaled to joint limits.
+        """Take one control step. action_raw is the NN residual in [-1, 1].
+
+        The final joint targets = CPG_base + RESIDUAL_SCALE * action_raw * half_range.
+        This lets the NN make small corrections to the base gait.
 
         Returns: (obs, reward, done, info)
         """
-        # Scale action from [-1,1] to joint limits
-        action = _mid + action_raw * _half_range
+        t = self.data.time - self.walk_start_time
+        cpg_base, _ = cpg_targets(t)
+
+        # NN residual: scaled small correction on top of CPG
+        residual = RESIDUAL_SCALE * action_raw * _half_range
+        action = np.clip(cpg_base + residual, _lo, _hi)
         self.data.ctrl[:] = action
 
         # Step physics
@@ -777,7 +838,7 @@ def train():
         "max_grad_norm": MAX_GRAD_NORM,
         "batch_size": BATCH_SIZE,
         "n_epochs": N_EPOCHS,
-        "network": "MLP 2x128 tanh",
+        "network": "MLP 2x128 tanh (residual RL, CPG base)",
         "obs_dim": OBS_DIM,
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,

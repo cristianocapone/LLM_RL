@@ -1,28 +1,46 @@
 # policy.py — Neural network policy for the dog robot.
-# Loads a trained model from agent_utils/model.pt and runs inference.
-# Also loads observation normalizer stats from agent_utils/obs_norm.npz.
-# The agent may modify this file to change the network architecture,
-# but it must always expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
+# Uses CPG base gait + learned NN residual corrections.
+# Loads model from agent_utils/model.pt and normalizer from agent_utils/obs_norm.npz.
+# Must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 
 import numpy as np
 import torch
 import os
 
-# Joint limits (used to scale network output)
+# Joint limits
 HIP_MIN, HIP_MAX = -0.398, 0.998
 KNEE_MIN, KNEE_MAX = -1.498, -0.102
+
+# Initial pose
+HIP_INIT = 0.30
+KNEE_INIT = -0.80
+
+# CPG parameters (must match training.py)
+CPG_FREQ = 2.18
+CPG_HIP_AMP = 0.25
+CPG_KNEE_AMP = 0.20
+CPG_KNEE_PHASE = -np.pi / 2
+CPG_RAMP_START = 2.0
+CPG_RAMP_END = 3.0
+CPG_FREQ_START = 2.18
+CPG_FREQ_END = 2.25
+RESIDUAL_SCALE = 0.1
 
 _dir = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(_dir, "agent_utils", "model.pt")
 NORM_PATH = os.path.join(_dir, "agent_utils", "obs_norm.npz")
 
-# Observation size: time(1) + gyro(3) + accel(3) + joint_pos(8) + joint_vel(8) + contacts(4) = 27
-OBS_DIM = 27
+# obs = time(1) + sin_phase(1) + cos_phase(1) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) = 29
+OBS_DIM = 29
 ACT_DIM = 8
+
+_lo = np.array([HIP_MIN, KNEE_MIN] * 4, dtype=np.float32)
+_hi = np.array([HIP_MAX, KNEE_MAX] * 4, dtype=np.float32)
+_half_range = (_hi - _lo) / 2.0
 
 
 class PolicyNet(torch.nn.Module):
-    """Simple MLP policy: obs -> joint targets."""
+    """MLP policy: obs -> residual action in [-1, 1]."""
 
     def __init__(self, obs_dim=OBS_DIM, act_dim=ACT_DIM, hidden=128):
         super().__init__()
@@ -32,14 +50,14 @@ class PolicyNet(torch.nn.Module):
             torch.nn.Linear(hidden, hidden),
             torch.nn.Tanh(),
             torch.nn.Linear(hidden, act_dim),
-            torch.nn.Tanh(),  # output in [-1, 1], then scaled to joint limits
+            torch.nn.Tanh(),
         )
 
     def forward(self, x):
         return self.net(x)
 
 
-# Build network and load weights at import time
+# Load model
 _device = torch.device("cpu")
 _policy = PolicyNet().to(_device)
 
@@ -50,7 +68,7 @@ else:
     print(f"WARNING: No trained model found at {MODEL_PATH}. Using random weights.")
     _policy.eval()
 
-# Load observation normalizer stats (mean/var from training)
+# Load observation normalizer
 _obs_mean = np.zeros(OBS_DIM, dtype=np.float32)
 _obs_std = np.ones(OBS_DIM, dtype=np.float32)
 if os.path.exists(NORM_PATH):
@@ -58,18 +76,40 @@ if os.path.exists(NORM_PATH):
     _obs_mean = norm_data["mean"].astype(np.float32)
     _obs_std = np.sqrt(norm_data["var"].astype(np.float32) + 1e-8)
 
-# Joint limit arrays for scaling: output neuron i maps [-1,1] -> [lo_i, hi_i]
-# Order: [FL_hip, FL_knee, FR_hip, FR_knee, RL_hip, RL_knee, RR_hip, RR_knee]
-_lo = np.array([HIP_MIN, KNEE_MIN] * 4, dtype=np.float32)
-_hi = np.array([HIP_MAX, KNEE_MAX] * 4, dtype=np.float32)
-_mid = (_lo + _hi) / 2.0
-_half_range = (_hi - _lo) / 2.0
+
+def cpg_targets(t):
+    """Generate base trot gait targets from CPG."""
+    if t < CPG_RAMP_START:
+        freq = CPG_FREQ_START
+    elif t < CPG_RAMP_END:
+        alpha = (t - CPG_RAMP_START) / (CPG_RAMP_END - CPG_RAMP_START)
+        freq = CPG_FREQ_START + alpha * (CPG_FREQ_END - CPG_FREQ_START)
+    else:
+        freq = CPG_FREQ_END
+
+    phi1 = 2.0 * np.pi * freq * t
+    phi2 = phi1 + np.pi
+
+    targets = np.array([
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi2),
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi2 + CPG_KNEE_PHASE),
+        HIP_INIT + CPG_HIP_AMP * np.sin(phi1),
+        KNEE_INIT + CPG_KNEE_AMP * np.sin(phi1 + CPG_KNEE_PHASE),
+    ], dtype=np.float32)
+
+    return targets, phi1
 
 
 def _build_obs(time, sensor_data):
-    """Flatten time + sensor dict into a single numpy array of shape (27,)."""
+    """Flatten time + phase + sensor dict into observation array."""
+    _, phi = cpg_targets(time)
     return np.concatenate([
         [time],
+        [np.sin(phi), np.cos(phi)],
         sensor_data["imu_gyro"],
         sensor_data["imu_accel"],
         sensor_data["joint_pos"],
@@ -79,12 +119,18 @@ def _build_obs(time, sensor_data):
 
 
 def get_action(time, sensor_data):
-    """Return 8 joint targets from the neural network policy."""
+    """Return 8 joint targets = CPG base + NN residual."""
     obs = _build_obs(time, sensor_data)
-    # Normalize observation using training stats
+    # Normalize observation
     obs_normed = np.clip((obs - _obs_mean) / _obs_std, -10.0, 10.0).astype(np.float32)
+
     with torch.no_grad():
-        raw = _policy(torch.from_numpy(obs_normed).unsqueeze(0)).squeeze(0).numpy()
-    # Scale from [-1, 1] to joint limits
-    targets = _mid + raw * _half_range
+        residual_raw = _policy(torch.from_numpy(obs_normed).unsqueeze(0)).squeeze(0).numpy()
+
+    # CPG base gait
+    cpg_base, _ = cpg_targets(time)
+
+    # Final targets: CPG + small NN correction
+    residual = RESIDUAL_SCALE * residual_raw * _half_range
+    targets = np.clip(cpg_base + residual, _lo, _hi)
     return targets
