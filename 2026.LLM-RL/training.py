@@ -223,38 +223,33 @@ class DogEnv:
         trunk_z = self.data.qpos[2]
         fell = trunk_z < 0.04
 
-        # Alive bonus: strong incentive to stay upright
+        # Reward design: all continuous, no massive one-time penalties.
+        # The goal is: stay upright (high reward) + move forward (bonus).
+        # A fallen robot gets ~0 reward/step, standing gets ~1.5/step.
+        # Over 800 steps, this provides a clear gradient.
+
+        # Alive bonus: +1.0 per step when upright
         reward = 1.0 if not fell else 0.0
 
-        # Height bonus: reward keeping trunk at good height (init ~0.10m)
-        reward += 2.0 * min(trunk_z, 0.12)  # caps at 0.24 when trunk_z >= 0.12
-
-        # Primary reward: move forward (scaled up slightly)
-        reward += 1.5 * vx * self.ctrl_dt
-
-        # Heavy penalty for falling
-        if fell:
-            reward -= 10.0
-
-        # Penalty for large actions (encourage staying near standing pose)
-        # action_raw is in [-1,1], standing pose is ~[0,0,...], so penalize magnitude
-        action_penalty = np.sum(action_raw ** 2) * 0.01
-        reward -= action_penalty
-
-        # Small penalty for lateral drift
-        vy = self.data.qvel[1]
-        reward -= 0.1 * abs(vy) * self.ctrl_dt
-
-        # Small penalty for energy use
-        joint_vel = self.data.qvel[6:14]
-        energy = np.sum(np.abs(action * joint_vel)) * self.ctrl_dt
-        reward -= 0.005 * energy
+        # Height bonus: continuous, proportional to trunk height
+        reward += 2.0 * min(trunk_z, 0.12)
 
         # Upright bonus: reward keeping trunk level
         quat = self.data.qpos[3:7]
         w, x, y, z = quat
-        up_z = 1.0 - 2.0 * (x*x + y*y)  # z-component of body's up vector
+        up_z = 1.0 - 2.0 * (x*x + y*y)
         reward += 0.5 * max(up_z, 0.0)
+
+        # Forward velocity bonus
+        reward += 2.0 * max(vx, 0.0) * self.ctrl_dt
+
+        # Small penalty for lateral drift
+        vy = self.data.qvel[1]
+        reward -= 0.05 * abs(vy) * self.ctrl_dt
+
+        # Small action smoothness penalty
+        action_penalty = np.sum(action_raw ** 2) * 0.005
+        reward -= action_penalty
 
         # No early termination — always run full 8 seconds.
         # This gives the policy more data to learn from (iter1-4 had very short episodes).
@@ -787,7 +782,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "alive=1.0, height=2.0*z, fwd=1.5*vx, fall=-10, action_pen=0.01*a², upright=0.5",
+        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=2*vx, drift=-0.05, action=-0.005*a² (no fall penalty)",
         "fresh_start": True,
     }
 
