@@ -36,8 +36,8 @@ N_EPOCHS = 4                # PPO epochs per rollout batch
 
 # Log std bounds — prevent std from exploding (iter1: 1.0 -> 24.6!)
 LOG_STD_MIN = -2.0          # min std ~0.14
-LOG_STD_MAX = 0.5           # max std ~1.65
-LOG_STD_INIT = -0.5         # initial std ~0.61 (more conservative than 1.0)
+LOG_STD_MAX = 0.0           # max std 1.0 (tighter cap — iter2 still grew too much)
+LOG_STD_INIT = -1.5         # initial std ~0.22 (very conservative — learn to stand first)
 
 # Initial pose (same as prepare.py)
 HIP_INIT = 0.30
@@ -193,33 +193,38 @@ class DogEnv:
         trunk_z = self.data.qpos[2]
         fell = trunk_z < 0.04
 
-        # Alive bonus: strong incentive to stay upright (iter1 had 100% falls)
-        reward = 0.5 if not fell else 0.0
+        # Alive bonus: strong incentive to stay upright
+        reward = 1.0 if not fell else 0.0
 
-        # Primary reward: move forward
-        reward += vx * self.ctrl_dt  # incremental forward distance
+        # Height bonus: reward keeping trunk at good height (init ~0.10m)
+        reward += 2.0 * min(trunk_z, 0.12)  # caps at 0.24 when trunk_z >= 0.12
 
-        # Heavy penalty for falling (increased from -1.0)
+        # Primary reward: move forward (scaled up slightly)
+        reward += 1.5 * vx * self.ctrl_dt
+
+        # Heavy penalty for falling
         if fell:
-            reward -= 5.0
+            reward -= 10.0
+
+        # Penalty for large actions (encourage staying near standing pose)
+        # action_raw is in [-1,1], standing pose is ~[0,0,...], so penalize magnitude
+        action_penalty = np.sum(action_raw ** 2) * 0.01
+        reward -= action_penalty
 
         # Small penalty for lateral drift
         vy = self.data.qvel[1]
         reward -= 0.1 * abs(vy) * self.ctrl_dt
 
-        # Small penalty for energy use (encourages efficiency)
+        # Small penalty for energy use
         joint_vel = self.data.qvel[6:14]
         energy = np.sum(np.abs(action * joint_vel)) * self.ctrl_dt
-        reward -= 0.01 * energy
+        reward -= 0.005 * energy
 
-        # Stability bonus: reward keeping trunk level
-        # Get trunk orientation (quaternion is qpos[3:7])
+        # Upright bonus: reward keeping trunk level
         quat = self.data.qpos[3:7]
-        # Upright bonus: dot product of trunk z-axis with world up
-        # For a quaternion [w,x,y,z], the z-axis of body = [2*(xz+wy), 2*(yz-wx), 1-2*(xx+yy)]
         w, x, y, z = quat
         up_z = 1.0 - 2.0 * (x*x + y*y)  # z-component of body's up vector
-        reward += 0.2 * max(up_z, 0.0)  # bonus for being upright
+        reward += 0.5 * max(up_z, 0.0)
 
         done = fell or (t >= SIM_DURATION)
         info = {"forward_distance": self.data.qpos[0], "fell": fell, "time": t}
@@ -623,10 +628,11 @@ def train():
     # Start more conservative than default 0.0 (std=1.0) — iter1 had std explode to 24
     log_std = nn.Parameter(torch.full((ACT_DIM,), LOG_STD_INIT, device=device))
 
-    # Load existing model if available (continue training)
-    if os.path.exists(MODEL_PATH):
-        policy.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
-        print("Loaded existing model weights — continuing training.")
+    # Start fresh — don't load old weights (iter1-2 models were garbage)
+    # if os.path.exists(MODEL_PATH):
+    #     policy.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
+    #     print("Loaded existing model weights — continuing training.")
+    print("Starting with fresh random weights.")
 
     optimizer = optim.Adam(
         list(policy.parameters()) + list(value_fn.parameters()) + [log_std],
@@ -734,7 +740,8 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "alive_bonus=0.5, fall_penalty=-5.0, upright_bonus=0.2",
+        "reward": "alive=1.0, height=2.0*z, fwd=1.5*vx, fall=-10, action_pen=0.01*a², upright=0.5",
+        "fresh_start": True,
     }
 
     report = build_training_report(episode_log, update_log, training_time, config)
