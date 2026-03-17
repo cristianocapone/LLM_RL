@@ -81,6 +81,7 @@ _half_range = (_hi - _lo) / 2.0
 
 _dir = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(_dir, "agent_utils", "model.pt")
+FULL_STATE_PATH = os.path.join(_dir, "agent_utils", "full_state.pt")  # policy + value + log_std + optimizer
 REPORT_PATH = os.path.join(_dir, "agent_utils", "training_report.json")
 
 
@@ -758,20 +759,35 @@ def train():
     # Start more conservative than default 0.0 (std=1.0) — iter1 had std explode to 24
     log_std = nn.Parameter(torch.full((ACT_DIM,), LOG_STD_INIT, device=device))
 
-    # Continue training from previous model (architecture stable since iter 7)
-    if os.path.exists(MODEL_PATH):
-        try:
-            policy.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
-            print("Loaded existing model weights — continuing training.")
-        except RuntimeError:
-            print("Model shape mismatch — starting with fresh weights.")
-    else:
-        print("No previous model — starting with fresh zero-init weights.")
-
     optimizer = optim.Adam(
         list(policy.parameters()) + list(value_fn.parameters()) + [log_std],
         lr=LR,
     )
+
+    # Try loading full training state (policy + value + log_std + optimizer)
+    # This avoids resetting exploration noise and value function between runs
+    loaded_full = False
+    if os.path.exists(FULL_STATE_PATH):
+        try:
+            state = torch.load(FULL_STATE_PATH, map_location=device, weights_only=False)
+            policy.load_state_dict(state["policy"])
+            value_fn.load_state_dict(state["value"])
+            log_std.data.copy_(state["log_std"])
+            optimizer.load_state_dict(state["optimizer"])
+            loaded_full = True
+            print("Loaded full training state (policy + value + log_std + optimizer).")
+        except Exception as e:
+            print(f"Could not load full state ({e}) — trying policy-only fallback.")
+
+    if not loaded_full and os.path.exists(MODEL_PATH):
+        try:
+            policy.load_state_dict(torch.load(MODEL_PATH, map_location=device, weights_only=True))
+            print("Loaded policy weights only — value/log_std/optimizer reset.")
+        except RuntimeError:
+            print("Model shape mismatch — starting with fresh weights.")
+
+    if not loaded_full and not os.path.exists(MODEL_PATH):
+        print("No previous model — starting with fresh zero-init weights.")
 
     env = DogEnv()
 
@@ -913,6 +929,17 @@ def train():
     else:
         torch.save(policy.state_dict(), MODEL_PATH)
         print(f"Model saved to {MODEL_PATH}")
+
+    # Save full training state so next run can resume seamlessly
+    # (no more wasted time re-learning exploration noise and value function)
+    full_state = {
+        "policy": policy.state_dict(),
+        "value": value_fn.state_dict(),
+        "log_std": log_std.data.clone(),
+        "optimizer": optimizer.state_dict(),
+    }
+    torch.save(full_state, FULL_STATE_PATH)
+    print(f"Full training state saved to {FULL_STATE_PATH}")
 
     # Save observation normalizer stats so policy.py can use them at inference
     norm_path = os.path.join(_dir, "agent_utils", "obs_norm.npz")
