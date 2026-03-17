@@ -59,7 +59,7 @@ CPG_RAMP_START = 2.0       # frequency ramp start time
 CPG_RAMP_END = 3.0         # frequency ramp end time
 CPG_FREQ_START = 2.18      # initial frequency (Hz)
 CPG_FREQ_END = 2.25        # final frequency after ramp
-RESIDUAL_SCALE = 0.1       # NN output is scaled by this before adding to CPG
+RESIDUAL_SCALE = 0.2       # NN residual scale (was 0.1 — NN needs more room to improve gait)
 
 # Observation and action dimensions
 # obs = time(1) + sin_phase(1) + cos_phase(1) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) = 29
@@ -320,12 +320,12 @@ class DogEnv:
         up_z = 1.0 - 2.0 * (x*x + y*y)
         reward += 0.5 * max(up_z, 0.0)
 
-        # Forward velocity bonus
-        reward += 2.0 * max(vx, 0.0) * self.ctrl_dt
+        # Forward velocity bonus (increased — robot learned survival, now need speed)
+        reward += 5.0 * max(vx, 0.0) * self.ctrl_dt
 
-        # Small penalty for lateral drift
+        # Stronger penalty for lateral drift (robot was drifting 0.65m sideways)
         vy = self.data.qvel[1]
-        reward -= 0.05 * abs(vy) * self.ctrl_dt
+        reward -= 0.3 * abs(vy) * self.ctrl_dt
 
         # Small action smoothness penalty
         action_penalty = np.sum(action_raw ** 2) * 0.005
@@ -877,7 +877,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=2*vx, drift=-0.05, action=-0.005*a² (no fall penalty)",
+        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=5*vx, drift=-0.3*vy, action=-0.005*a²",
         "fresh_start": True,
     }
 
