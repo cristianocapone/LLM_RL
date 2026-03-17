@@ -18,7 +18,7 @@ import mujoco
 # ─────────────────────────────────────────────────────────────
 # CONFIGURATION
 # ─────────────────────────────────────────────────────────────
-TRAINING_DURATION = 60  # 1 minute (iterations 1-10)
+TRAINING_DURATION = 600  # 10 minutes (iterations 11-20)
 SIM_DURATION = 8.0           # each episode is 8 seconds of walking
 SETTLE_TIME = 0.5            # settle time before walking starts
 SUBSTEPS = 5                 # physics substeps per control step
@@ -758,8 +758,19 @@ def train():
 
     env = DogEnv()
 
-    # Observation normalizer — critical for learning with mixed-scale inputs
+    # Observation normalizer — load previous stats if available so loaded model
+    # sees the same normalized inputs it was trained on
     obs_norm = RunningNormalizer(OBS_DIM)
+    norm_path = os.path.join(_dir, "agent_utils", "obs_norm.npz")
+    if os.path.exists(norm_path):
+        try:
+            norm_data = np.load(norm_path)
+            obs_norm.mean = norm_data["mean"].astype(np.float64)
+            obs_norm.var = norm_data["var"].astype(np.float64)
+            obs_norm.count = 10000.0  # pretend we've seen many samples (avoids rapid drift)
+            print("Loaded observation normalizer from previous run.")
+        except Exception:
+            print("Could not load normalizer — starting fresh.")
 
     # ── Tracking ─────────────────────────────────────────────
     best_distance = -float("inf")
