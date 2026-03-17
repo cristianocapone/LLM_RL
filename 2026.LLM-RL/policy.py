@@ -1,6 +1,7 @@
 # policy.py — Neural network policy for the dog robot.
 # Uses CPG base gait + learned NN residual corrections.
 # Loads model from agent_utils/model.pt and normalizer from agent_utils/obs_norm.npz.
+# Observation includes previous action for smooth gait transitions (OBS_DIM=37).
 # Must expose: get_action(time, sensor_data) -> np.ndarray of 8 joint targets.
 
 import numpy as np
@@ -30,13 +31,16 @@ _dir = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(_dir, "agent_utils", "model.pt")
 NORM_PATH = os.path.join(_dir, "agent_utils", "obs_norm.npz")
 
-# obs = time(1) + sin_phase(1) + cos_phase(1) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) = 29
-OBS_DIM = 29
+# obs = time(1) + phase(2) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) + prev_action(8) = 37
+OBS_DIM = 37
 ACT_DIM = 8
 
 _lo = np.array([HIP_MIN, KNEE_MIN] * 4, dtype=np.float32)
 _hi = np.array([HIP_MAX, KNEE_MAX] * 4, dtype=np.float32)
 _half_range = (_hi - _lo) / 2.0
+
+# Track previous action for observation history
+_prev_action = np.zeros(ACT_DIM, dtype=np.float32)
 
 
 class PolicyNet(torch.nn.Module):
@@ -114,7 +118,8 @@ def cpg_targets(t):
 
 
 def _build_obs(time, sensor_data):
-    """Flatten time + phase + sensor dict into observation array."""
+    """Flatten time + phase + sensors + prev_action into observation array."""
+    global _prev_action
     _, phi = cpg_targets(time)
     return np.concatenate([
         [time],
@@ -124,17 +129,22 @@ def _build_obs(time, sensor_data):
         sensor_data["joint_pos"],
         sensor_data["joint_vel"],
         sensor_data["foot_contacts"],
+        _prev_action,
     ]).astype(np.float32)
 
 
 def get_action(time, sensor_data):
     """Return 8 joint targets = CPG base + NN residual."""
+    global _prev_action
     obs = _build_obs(time, sensor_data)
     # Normalize observation
     obs_normed = np.clip((obs - _obs_mean) / _obs_std, -10.0, 10.0).astype(np.float32)
 
     with torch.no_grad():
         residual_raw = _policy(torch.from_numpy(obs_normed).unsqueeze(0)).squeeze(0).numpy()
+
+    # Track action for next observation
+    _prev_action = residual_raw.copy()
 
     # CPG base gait
     cpg_base, _ = cpg_targets(time)

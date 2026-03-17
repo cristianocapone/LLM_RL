@@ -26,18 +26,22 @@ SUBSTEPS = 5                 # physics substeps per control step
 # PPO hyperparameters
 GAMMA = 0.99                # discount factor
 GAE_LAMBDA = 0.95           # GAE lambda for advantage estimation
-CLIP_EPS = 0.15             # PPO clipping (reduced from 0.2 — iter8 clip_frac too high ~0.5)
-LR = 1e-4                   # learning rate (reduced for fine-tuning — policy mostly trained)
-ENTROPY_COEF = 0.005        # entropy bonus (increased to maintain exploration, prevent collapse)
+CLIP_EPS = 0.15             # PPO clipping epsilon
+LR = 1e-4                   # learning rate (cosine decay to LR_MIN)
+LR_MIN = 1e-5               # minimum learning rate at end of training
+ENTROPY_COEF_START = 0.02   # entropy coef at start (high to encourage exploration)
+ENTROPY_COEF_END = 0.005    # entropy coef at end (annealed down)
+ENTROPY_COEF = 0.02         # initial value (used as default)
 VALUE_COEF = 0.5            # value loss coefficient
 MAX_GRAD_NORM = 0.5         # gradient clipping
 BATCH_SIZE = 64             # minibatch size for PPO updates
 N_EPOCHS = 4                # PPO epochs per rollout batch
+N_EPISODES_PER_UPDATE = 4   # collect 4 episodes before each PPO update (was 1)
 
-# Log std bounds — prevent std from exploding (iter1: 1.0 -> 24.6!)
-LOG_STD_MIN = -2.0          # min std ~0.14
-LOG_STD_MAX = 0.0           # max std 1.0 (tighter cap — iter2 still grew too much)
-LOG_STD_INIT = -1.5         # initial std ~0.22 (very conservative — learn to stand first)
+# Log std bounds — raised floor to prevent entropy collapse
+LOG_STD_MIN = -1.5          # min std ~0.22 (was -2.0/0.14 — too restrictive)
+LOG_STD_MAX = -0.3          # max std ~0.74 (was 0.0/1.0 — cap tighter)
+LOG_STD_INIT = -0.7         # initial std ~0.50 (was -1.5/0.22 — more exploration)
 
 # Initial pose (same as prepare.py)
 HIP_INIT = 0.30
@@ -62,8 +66,8 @@ CPG_FREQ_END = 2.25        # final frequency after ramp
 RESIDUAL_SCALE = 0.2       # NN residual scale (was 0.1 — NN needs more room to improve gait)
 
 # Observation and action dimensions
-# obs = time(1) + sin_phase(1) + cos_phase(1) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) = 29
-OBS_DIM = 29
+# obs = time(1) + phase(2) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) + prev_action(8) = 37
+OBS_DIM = 37
 ACT_DIM = 8
 
 # Number of bins for the training curve in the report
@@ -216,6 +220,7 @@ class DogEnv:
         self.data = mujoco.MjData(self.model)
         self.sensor_map = self._build_sensor_map()
         self.ctrl_dt = self.model.opt.timestep * SUBSTEPS
+        self.prev_action = np.zeros(ACT_DIM, dtype=np.float32)  # for obs history
 
     def _build_sensor_map(self):
         sensor_map = {}
@@ -244,6 +249,7 @@ class DogEnv:
             mujoco.mj_step(self.model, self.data)
 
         self.walk_start_time = self.data.time
+        self.prev_action = np.zeros(ACT_DIM, dtype=np.float32)  # reset action history
         return self._get_obs()
 
     def _get_obs(self):
@@ -271,6 +277,7 @@ class DogEnv:
             np.array([self._read_sensor(n)[0] for n in joint_pos_names]),
             np.array([self._read_sensor(n)[0] for n in joint_vel_names]),
             np.array([self._read_sensor(n)[0] for n in touch_names]),
+            self.prev_action,  # previous NN output for smooth transitions
         ]).astype(np.float32)
 
         return obs
@@ -290,6 +297,9 @@ class DogEnv:
         residual = RESIDUAL_SCALE * action_raw * _half_range
         action = np.clip(cpg_base + residual, _lo, _hi)
         self.data.ctrl[:] = action
+
+        # Track action for observation history
+        self.prev_action = action_raw.copy()
 
         # Step physics
         for _ in range(SUBSTEPS):
@@ -407,7 +417,7 @@ def compute_gae(rewards, values, gamma=GAMMA, lam=GAE_LAMBDA):
     return advantages, returns
 
 
-def ppo_update(policy, value_fn, log_std, optimizer, obs, act, old_logp, advantages, returns, device):
+def ppo_update(policy, value_fn, log_std, optimizer, obs, act, old_logp, advantages, returns, device, entropy_coef=ENTROPY_COEF):
     """Run PPO update epochs on the collected rollout.
 
     Returns a dict of training metrics averaged over all minibatches:
@@ -464,7 +474,7 @@ def ppo_update(policy, value_fn, log_std, optimizer, obs, act, old_logp, advanta
             value_loss = 0.5 * ((values - b_ret) ** 2).mean()
 
             # Total loss
-            loss = policy_loss + VALUE_COEF * value_loss - ENTROPY_COEF * entropy
+            loss = policy_loss + VALUE_COEF * value_loss - entropy_coef * entropy
 
             optimizer.zero_grad()
             loss.backward()
@@ -784,22 +794,78 @@ def train():
     deadline = start_time + TRAINING_DURATION
 
     print(f"Training for {TRAINING_DURATION // 60} minutes...")
-    print(f"PPO | lr={LR} | gamma={GAMMA} | clip={CLIP_EPS} | epochs={N_EPOCHS}")
+    print(f"PPO | lr={LR} | gamma={GAMMA} | clip={CLIP_EPS} | epochs={N_EPOCHS} | batch_eps={N_EPISODES_PER_UPDATE}")
     print("-" * 60)
 
     while time_module.time() < deadline:
-        # Collect one episode
-        rollout = collect_rollout(env, policy, value_fn, log_std, device, obs_norm)
-        episode_count += 1
+        # ── Collect N episodes before PPO update ──────────────
+        batch_obs, batch_act, batch_logp = [], [], []
+        batch_adv, batch_ret = [], []
+        last_ep_distance = 0.0
+        last_ep_reward = 0.0
+        last_fell = False
 
-        # Compute advantages
-        advantages, returns = compute_gae(rollout["rew"], rollout["val"])
+        for _ in range(N_EPISODES_PER_UPDATE):
+            if time_module.time() >= deadline:
+                break
 
-        # PPO update (returns detailed metrics)
+            rollout = collect_rollout(env, policy, value_fn, log_std, device, obs_norm)
+            episode_count += 1
+
+            # Per-episode GAE (must be per-episode, not across episodes)
+            adv, ret = compute_gae(rollout["rew"], rollout["val"])
+            batch_obs.append(rollout["obs"])
+            batch_act.append(rollout["act"])
+            batch_logp.append(rollout["logp"])
+            batch_adv.append(adv)
+            batch_ret.append(ret)
+
+            # Track each episode individually
+            ep_distance = rollout["info"]["forward_distance"]
+            ep_reward = float(rollout["rew"].sum())
+            fell = rollout["info"]["fell"]
+            elapsed = time_module.time() - start_time
+
+            episode_log.append({
+                "reward": ep_reward,
+                "distance": float(ep_distance),
+                "fell": bool(fell),
+                "episode_length": len(rollout["rew"]),
+                "elapsed_s": round(elapsed, 1),
+            })
+
+            if ep_distance > best_distance:
+                best_distance = ep_distance
+                best_state_dict = {k: v.clone() for k, v in policy.state_dict().items()}
+
+            last_ep_distance = ep_distance
+            last_ep_reward = ep_reward
+            last_fell = fell
+
+        if not batch_obs:
+            break
+
+        # ── Concatenate all episodes into one big batch ───────
+        all_obs = np.concatenate(batch_obs)
+        all_act = np.concatenate(batch_act)
+        all_logp = np.concatenate(batch_logp)
+        all_adv = np.concatenate(batch_adv)
+        all_ret = np.concatenate(batch_ret)
+
+        # ── Compute annealed entropy coef and learning rate ───
+        elapsed = time_module.time() - start_time
+        progress = min(elapsed / TRAINING_DURATION, 1.0)
+        current_entropy_coef = ENTROPY_COEF_START + progress * (ENTROPY_COEF_END - ENTROPY_COEF_START)
+        new_lr = LR_MIN + 0.5 * (LR - LR_MIN) * (1.0 + np.cos(np.pi * progress))
+        for param_group in optimizer.param_groups:
+            param_group['lr'] = new_lr
+
+        # ── PPO update on combined batch ──────────────────────
         update_metrics = ppo_update(
             policy, value_fn, log_std, optimizer,
-            rollout["obs"], rollout["act"], rollout["logp"],
-            advantages, returns, device,
+            all_obs, all_act, all_logp,
+            all_adv, all_ret, device,
+            entropy_coef=current_entropy_coef,
         )
 
         # Current action std per joint
@@ -808,35 +874,18 @@ def train():
         update_metrics["action_std"] = current_std
         update_log.append(update_metrics)
 
-        # Track episode results
-        ep_distance = rollout["info"]["forward_distance"]
-        ep_reward = float(rollout["rew"].sum())
-        fell = rollout["info"]["fell"]
-        elapsed = time_module.time() - start_time
-
-        episode_log.append({
-            "reward": ep_reward,
-            "distance": float(ep_distance),
-            "fell": bool(fell),
-            "episode_length": len(rollout["rew"]),
-            "elapsed_s": round(elapsed, 1),
-        })
-
-        if ep_distance > best_distance:
-            best_distance = ep_distance
-            best_state_dict = {k: v.clone() for k, v in policy.state_dict().items()}
-
         remaining = deadline - time_module.time()
 
         # Print progress every 10 episodes
-        if episode_count % 10 == 0:
+        if episode_count % 10 < N_EPISODES_PER_UPDATE:
             print(
-                f"  ep {episode_count:4d} | dist={ep_distance:+.4f}m | "
-                f"reward={ep_reward:+.2f} | best={best_distance:+.4f}m | "
-                f"fell={'Y' if fell else 'N'} | "
+                f"  ep {episode_count:4d} | dist={last_ep_distance:+.4f}m | "
+                f"reward={last_ep_reward:+.2f} | best={best_distance:+.4f}m | "
+                f"fell={'Y' if last_fell else 'N'} | "
                 f"entropy={update_metrics['entropy']:.3f} | "
                 f"kl={update_metrics['approx_kl']:.5f} | "
                 f"clip={update_metrics['clip_fraction']:.3f} | "
+                f"lr={new_lr:.1e} | ent_c={current_entropy_coef:.4f} | "
                 f"elapsed={elapsed:.0f}s | remaining={remaining:.0f}s"
             )
 
@@ -863,23 +912,24 @@ def train():
 
     # ── Save training report ─────────────────────────────────
     config = {
-        "algorithm": "PPO",
+        "algorithm": "PPO (multi-episode batched)",
         "gamma": GAMMA,
         "gae_lambda": GAE_LAMBDA,
         "clip_eps": CLIP_EPS,
-        "lr": LR,
-        "entropy_coef": ENTROPY_COEF,
+        "lr": f"{LR} -> {LR_MIN} (cosine)",
+        "entropy_coef": f"{ENTROPY_COEF_START} -> {ENTROPY_COEF_END} (linear anneal)",
         "value_coef": VALUE_COEF,
         "max_grad_norm": MAX_GRAD_NORM,
         "batch_size": BATCH_SIZE,
         "n_epochs": N_EPOCHS,
+        "n_episodes_per_update": N_EPISODES_PER_UPDATE,
         "network": "MLP 2x128 tanh (residual RL, CPG base)",
         "obs_dim": OBS_DIM,
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=2*vx(no dt), drift=-1*vy(no dt), action=-0.005*a²",
-        "fresh_start": True,
+        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=0.5*vx, drift=-0.3*vy, action=-0.005*a²",
+        "obs_includes": "time, phase, gyro, accel, jpos, jvel, contacts, prev_action",
     }
 
     report = build_training_report(episode_log, update_log, training_time, config)
