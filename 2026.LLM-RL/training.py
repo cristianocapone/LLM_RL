@@ -27,12 +27,17 @@ SUBSTEPS = 5                 # physics substeps per control step
 GAMMA = 0.99                # discount factor
 GAE_LAMBDA = 0.95           # GAE lambda for advantage estimation
 CLIP_EPS = 0.2              # PPO clipping epsilon
-LR = 3e-4                   # learning rate
-ENTROPY_COEF = 0.01         # entropy bonus coefficient
+LR = 1e-4                   # learning rate (reduced from 3e-4 — iter1 was too aggressive)
+ENTROPY_COEF = 0.001        # entropy bonus (reduced from 0.01 — iter1 std exploded)
 VALUE_COEF = 0.5            # value loss coefficient
 MAX_GRAD_NORM = 0.5         # gradient clipping
 BATCH_SIZE = 64             # minibatch size for PPO updates
 N_EPOCHS = 4                # PPO epochs per rollout batch
+
+# Log std bounds — prevent std from exploding (iter1: 1.0 -> 24.6!)
+LOG_STD_MIN = -2.0          # min std ~0.14
+LOG_STD_MAX = 0.5           # max std ~1.65
+LOG_STD_INIT = -0.5         # initial std ~0.61 (more conservative than 1.0)
 
 # Initial pose (same as prepare.py)
 HIP_INIT = 0.30
@@ -183,17 +188,20 @@ class DogEnv:
         obs = self._get_obs()
         t = self.data.time - self.walk_start_time
 
-        # Reward: forward velocity + stability bonuses/penalties
+        # Reward: forward velocity + survival + stability
         vx = self.data.qvel[0]  # forward velocity
         trunk_z = self.data.qpos[2]
         fell = trunk_z < 0.04
 
-        # Primary reward: move forward
-        reward = vx * self.ctrl_dt  # incremental forward distance
+        # Alive bonus: strong incentive to stay upright (iter1 had 100% falls)
+        reward = 0.5 if not fell else 0.0
 
-        # Penalty for falling
+        # Primary reward: move forward
+        reward += vx * self.ctrl_dt  # incremental forward distance
+
+        # Heavy penalty for falling (increased from -1.0)
         if fell:
-            reward -= 1.0
+            reward -= 5.0
 
         # Small penalty for lateral drift
         vy = self.data.qvel[1]
@@ -203,6 +211,15 @@ class DogEnv:
         joint_vel = self.data.qvel[6:14]
         energy = np.sum(np.abs(action * joint_vel)) * self.ctrl_dt
         reward -= 0.01 * energy
+
+        # Stability bonus: reward keeping trunk level
+        # Get trunk orientation (quaternion is qpos[3:7])
+        quat = self.data.qpos[3:7]
+        # Upright bonus: dot product of trunk z-axis with world up
+        # For a quaternion [w,x,y,z], the z-axis of body = [2*(xz+wy), 2*(yz-wx), 1-2*(xx+yy)]
+        w, x, y, z = quat
+        up_z = 1.0 - 2.0 * (x*x + y*y)  # z-component of body's up vector
+        reward += 0.2 * max(up_z, 0.0)  # bonus for being upright
 
         done = fell or (t >= SIM_DURATION)
         info = {"forward_distance": self.data.qpos[0], "fell": fell, "time": t}
@@ -228,7 +245,7 @@ def collect_rollout(env, policy, value_fn, log_std, device):
             value = value_fn(obs_t)
 
         # Sample action from Gaussian
-        std = torch.exp(log_std)
+        std = torch.exp(torch.clamp(log_std, LOG_STD_MIN, LOG_STD_MAX))
         dist = torch.distributions.Normal(action_mean, std)
         action = dist.sample()
         log_prob = dist.log_prob(action).sum()
@@ -311,7 +328,7 @@ def ppo_update(policy, value_fn, log_std, optimizer, obs, act, old_logp, advanta
 
             # Recompute log probs and values
             action_mean = policy(b_obs)
-            std = torch.exp(log_std)
+            std = torch.exp(torch.clamp(log_std, LOG_STD_MIN, LOG_STD_MAX))
             dist = torch.distributions.Normal(action_mean, std)
             new_logp = dist.log_prob(b_act).sum(dim=-1)
             entropy = dist.entropy().sum(dim=-1).mean()
@@ -603,7 +620,8 @@ def train():
     policy = PolicyNet().to(device)
     value_fn = ValueNet().to(device)
     # Learnable log standard deviation for the action distribution
-    log_std = nn.Parameter(torch.zeros(ACT_DIM, device=device))
+    # Start more conservative than default 0.0 (std=1.0) — iter1 had std explode to 24
+    log_std = nn.Parameter(torch.full((ACT_DIM,), LOG_STD_INIT, device=device))
 
     # Load existing model if available (continue training)
     if os.path.exists(MODEL_PATH):
@@ -648,7 +666,7 @@ def train():
 
         # Current action std per joint
         with torch.no_grad():
-            current_std = torch.exp(log_std).cpu().numpy().tolist()
+            current_std = torch.exp(torch.clamp(log_std, LOG_STD_MIN, LOG_STD_MAX)).cpu().numpy().tolist()
         update_metrics["action_std"] = current_std
         update_log.append(update_metrics)
 
@@ -714,6 +732,9 @@ def train():
         "network": "MLP 2x64 tanh",
         "obs_dim": OBS_DIM,
         "act_dim": ACT_DIM,
+        "log_std_init": LOG_STD_INIT,
+        "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
+        "reward": "alive_bonus=0.5, fall_penalty=-5.0, upright_bonus=0.2",
     }
 
     report = build_training_report(episode_log, update_log, training_time, config)
