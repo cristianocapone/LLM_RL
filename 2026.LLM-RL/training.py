@@ -320,12 +320,13 @@ class DogEnv:
         up_z = 1.0 - 2.0 * (x*x + y*y)
         reward += 0.5 * max(up_z, 0.0)
 
-        # Forward velocity bonus (increased — robot learned survival, now need speed)
-        reward += 5.0 * max(vx, 0.0) * self.ctrl_dt
+        # Forward velocity bonus — no dt multiplication so it's meaningful vs survival reward
+        # At 0.08 m/s: 2.0*0.08 = 0.16 per step, 0.16*800 = 128/episode (~9% of total)
+        reward += 2.0 * max(vx, 0.0)
 
-        # Stronger penalty for lateral drift (robot was drifting 0.65m sideways)
+        # Lateral drift penalty (no dt so it balances the forward reward)
         vy = self.data.qvel[1]
-        reward -= 0.3 * abs(vy) * self.ctrl_dt
+        reward -= 1.0 * abs(vy)
 
         # Small action smoothness penalty
         action_penalty = np.sum(action_raw ** 2) * 0.005
@@ -877,7 +878,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=5*vx, drift=-0.3*vy, action=-0.005*a²",
+        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=2*vx(no dt), drift=-1*vy(no dt), action=-0.005*a²",
         "fresh_start": True,
     }
 
