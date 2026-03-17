@@ -36,7 +36,7 @@ VALUE_COEF = 0.5            # value loss coefficient
 MAX_GRAD_NORM = 0.5         # gradient clipping
 BATCH_SIZE = 64             # minibatch size for PPO updates
 N_EPOCHS = 4                # PPO epochs per rollout batch
-N_EPISODES_PER_UPDATE = 4   # collect 4 episodes before each PPO update (was 1)
+N_EPISODES_PER_UPDATE = 6   # collect 6 episodes before each PPO update (more diverse batches)
 
 # Log std bounds — raised floor to prevent entropy collapse
 LOG_STD_MIN = -1.5          # min std ~0.22 (was -2.0/0.14 — too restrictive)
@@ -308,39 +308,45 @@ class DogEnv:
         obs = self._get_obs()
         t = self.data.time - self.walk_start_time
 
-        # Reward: forward velocity + survival + stability
+        # Reward: forward velocity + survival + stability + anti-fall
         vx = self.data.qvel[0]  # forward velocity
         trunk_z = self.data.qpos[2]
         fell = trunk_z < 0.04
 
-        # Reward design: all continuous, no massive one-time penalties.
-        # The goal is: stay upright (high reward) + move forward (bonus).
-        # A fallen robot gets ~0 reward/step, standing gets ~1.5/step.
-        # Over 800 steps, this provides a clear gradient.
+        # Reward design: strong anti-fall signal + forward velocity incentive.
+        # Fallen robot gets -2.0/step, standing robot gets ~2.5/step.
+        # Over 800 steps: standing ~2000, fallen ~-1600. Clear gradient.
 
-        # Alive bonus: +1.0 per step when upright
-        reward = 1.0 if not fell else 0.0
+        if fell:
+            # Strong fall penalty — creates clear gradient to avoid falling
+            reward = -2.0
+        else:
+            # Alive bonus: +1.0 per step when upright
+            reward = 1.0
 
-        # Height bonus: continuous, proportional to trunk height
-        reward += 2.0 * min(trunk_z, 0.12)
+            # Height bonus: 3x trunk height (more stability incentive than before)
+            reward += 3.0 * min(trunk_z, 0.12)
 
-        # Upright bonus: reward keeping trunk level
-        quat = self.data.qpos[3:7]
-        w, x, y, z = quat
-        up_z = 1.0 - 2.0 * (x*x + y*y)
-        reward += 0.5 * max(up_z, 0.0)
+            # Upright bonus: reward keeping trunk level
+            quat = self.data.qpos[3:7]
+            w, x, y, z = quat
+            up_z = 1.0 - 2.0 * (x*x + y*y)
+            reward += 0.5 * max(up_z, 0.0)
 
-        # Forward velocity bonus — moderate to not destabilize (iter15: 2.0 caused crashes)
-        # At 0.08 m/s: 0.5*0.08 = 0.04 per step, 0.04*800 = 32/episode (~2.3% of total)
-        reward += 0.5 * max(vx, 0.0)
+            # Forward velocity bonus — doubled from 0.5 to 1.0 for stronger forward signal
+            reward += 1.0 * max(vx, 0.0)
 
-        # Lateral drift penalty (proportional to forward reward)
-        vy = self.data.qvel[1]
-        reward -= 0.3 * abs(vy)
+            # Lateral drift penalty
+            vy = self.data.qvel[1]
+            reward -= 0.3 * abs(vy)
 
-        # Small action smoothness penalty
-        action_penalty = np.sum(action_raw ** 2) * 0.005
-        reward -= action_penalty
+            # Gyro penalty: penalize body angular velocity to reduce wobble/falls
+            gyro = self._read_sensor("imu_gyro")
+            reward -= 0.05 * (gyro[0]**2 + gyro[1]**2)
+
+            # Small action smoothness penalty
+            action_penalty = np.sum(action_raw ** 2) * 0.005
+            reward -= action_penalty
 
         # No early termination — always run full 8 seconds.
         # This gives the policy more data to learn from (iter1-4 had very short episodes).
@@ -932,7 +938,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "alive=1.0, height=2*z, upright=0.5, fwd=0.5*vx, drift=-0.3*vy, action=-0.005*a²",
+        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=1.0*vx, drift=-0.3*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
         "obs_includes": "time, phase, gyro, accel, jpos, jvel, contacts, prev_action",
     }
 
