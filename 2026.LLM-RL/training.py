@@ -18,7 +18,7 @@ import mujoco
 # ─────────────────────────────────────────────────────────────
 # CONFIGURATION
 # ─────────────────────────────────────────────────────────────
-TRAINING_DURATION = 600  # 10 minutes (iterations 11-20)
+TRAINING_DURATION = 3600  # 1 hour (iterations 21+)
 SIM_DURATION = 8.0           # each episode is 8 seconds of walking
 SETTLE_TIME = 0.5            # settle time before walking starts
 SUBSTEPS = 5                 # physics substeps per control step
@@ -27,8 +27,8 @@ SUBSTEPS = 5                 # physics substeps per control step
 GAMMA = 0.99                # discount factor
 GAE_LAMBDA = 0.95           # GAE lambda for advantage estimation
 CLIP_EPS = 0.15             # PPO clipping (reduced from 0.2 — iter8 clip_frac too high ~0.5)
-LR = 3e-4                   # learning rate (back to 3e-4 — iter3 updates were too conservative)
-ENTROPY_COEF = 0.001        # entropy bonus (reduced from 0.01 — iter1 std exploded)
+LR = 1e-4                   # learning rate (reduced for fine-tuning — policy mostly trained)
+ENTROPY_COEF = 0.005        # entropy bonus (increased to maintain exploration, prevent collapse)
 VALUE_COEF = 0.5            # value loss coefficient
 MAX_GRAD_NORM = 0.5         # gradient clipping
 BATCH_SIZE = 64             # minibatch size for PPO updates
