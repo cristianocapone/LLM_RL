@@ -27,7 +27,7 @@ SUBSTEPS = 5                 # physics substeps per control step
 GAMMA = 0.99                # discount factor
 GAE_LAMBDA = 0.95           # GAE lambda for advantage estimation
 CLIP_EPS = 0.2              # PPO clipping epsilon
-LR = 1e-4                   # learning rate (reduced from 3e-4 — iter1 was too aggressive)
+LR = 3e-4                   # learning rate (back to 3e-4 — iter3 updates were too conservative)
 ENTROPY_COEF = 0.001        # entropy bonus (reduced from 0.01 — iter1 std exploded)
 VALUE_COEF = 0.5            # value loss coefficient
 MAX_GRAD_NORM = 0.5         # gradient clipping
@@ -103,6 +103,36 @@ class ValueNet(nn.Module):
 
     def forward(self, x):
         return self.net(x).squeeze(-1)
+
+
+# ─────────────────────────────────────────────────────────────
+# OBSERVATION NORMALIZATION
+# ─────────────────────────────────────────────────────────────
+class RunningNormalizer:
+    """Tracks running mean/std of observations and normalizes them.
+
+    This is critical for NN learning — observations have wildly different scales
+    (time 0-8, gyro ±10, accel ±100, joint_pos ±1.5, joint_vel ±50, contacts 0-?).
+    """
+
+    def __init__(self, shape, clip=10.0):
+        self.mean = np.zeros(shape, dtype=np.float64)
+        self.var = np.ones(shape, dtype=np.float64)
+        self.count = 1e-4  # avoid division by zero
+        self.clip = clip
+
+    def update(self, x):
+        """Update running statistics with a single observation."""
+        self.count += 1
+        delta = x - self.mean
+        self.mean += delta / self.count
+        delta2 = x - self.mean
+        self.var += (delta * delta2 - self.var) / self.count
+
+    def normalize(self, x):
+        """Normalize observation using running statistics."""
+        std = np.sqrt(self.var + 1e-8)
+        return np.clip((x - self.mean) / std, -self.clip, self.clip).astype(np.float32)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -235,7 +265,7 @@ class DogEnv:
 # ─────────────────────────────────────────────────────────────
 # PPO TRAINING LOOP
 # ─────────────────────────────────────────────────────────────
-def collect_rollout(env, policy, value_fn, log_std, device):
+def collect_rollout(env, policy, value_fn, log_std, device, obs_norm=None):
     """Run one full episode, collecting transitions for PPO."""
     obs_list, act_list, rew_list, val_list, logp_list = [], [], [], [], []
 
@@ -243,7 +273,13 @@ def collect_rollout(env, policy, value_fn, log_std, device):
     done = False
 
     while not done:
-        obs_t = torch.from_numpy(obs).float().to(device)
+        # Normalize observation if normalizer is provided
+        if obs_norm is not None:
+            obs_norm.update(obs)
+            obs_normed = obs_norm.normalize(obs)
+        else:
+            obs_normed = obs
+        obs_t = torch.from_numpy(obs_normed).float().to(device)
 
         with torch.no_grad():
             action_mean = policy(obs_t)
@@ -258,7 +294,7 @@ def collect_rollout(env, policy, value_fn, log_std, device):
         # Clamp to [-1, 1] for the environment
         action_clamped = torch.clamp(action, -1.0, 1.0)
 
-        obs_list.append(obs)
+        obs_list.append(obs_normed)  # store normalized obs for PPO update
         act_list.append(action_clamped.cpu().numpy())
         val_list.append(value.item())
         logp_list.append(log_prob.item())
@@ -641,6 +677,9 @@ def train():
 
     env = DogEnv()
 
+    # Observation normalizer — critical for learning with mixed-scale inputs
+    obs_norm = RunningNormalizer(OBS_DIM)
+
     # ── Tracking ─────────────────────────────────────────────
     best_distance = -float("inf")
     best_state_dict = None
@@ -657,7 +696,7 @@ def train():
 
     while time_module.time() < deadline:
         # Collect one episode
-        rollout = collect_rollout(env, policy, value_fn, log_std, device)
+        rollout = collect_rollout(env, policy, value_fn, log_std, device, obs_norm)
         episode_count += 1
 
         # Compute advantages
@@ -722,6 +761,12 @@ def train():
     else:
         torch.save(policy.state_dict(), MODEL_PATH)
         print(f"Model saved to {MODEL_PATH}")
+
+    # Save observation normalizer stats so policy.py can use them at inference
+    norm_path = os.path.join(_dir, "agent_utils", "obs_norm.npz")
+    np.savez(norm_path, mean=obs_norm.mean.astype(np.float32),
+             var=obs_norm.var.astype(np.float32))
+    print(f"Observation normalizer saved to {norm_path}")
 
     # ── Save training report ─────────────────────────────────
     config = {
