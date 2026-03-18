@@ -63,7 +63,7 @@ CPG_RAMP_START = 2.0       # frequency ramp start time
 CPG_RAMP_END = 3.0         # frequency ramp end time
 CPG_FREQ_START = 2.18      # initial frequency (Hz)
 CPG_FREQ_END = 2.25        # final frequency after ramp
-RESIDUAL_SCALE = 0.2       # NN residual scale (was 0.1 — NN needs more room to improve gait)
+RESIDUAL_SCALE = 0.3       # NN residual scale (was 0.2 — give NN more freedom to improve gait)
 
 # Observation and action dimensions
 # obs = time(1) + phase(2) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) + prev_action(8) = 37
@@ -337,9 +337,9 @@ class DogEnv:
             # Forward velocity bonus — doubled from 0.5 to 1.0 for stronger forward signal
             reward += 1.0 * max(vx, 0.0)
 
-            # Lateral drift penalty
+            # Lateral drift penalty (increased to reduce 0.49m drift)
             vy = self.data.qvel[1]
-            reward -= 0.3 * abs(vy)
+            reward -= 0.5 * abs(vy)
 
             # Gyro penalty: penalize body angular velocity to reduce wobble/falls
             gyro = self._read_sensor("imu_gyro")
@@ -965,7 +965,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=1.0*vx, drift=-0.3*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
+        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=1.0*vx, drift=-0.5*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
         "obs_includes": "time, phase, gyro, accel, jpos, jvel, contacts, prev_action",
     }
 

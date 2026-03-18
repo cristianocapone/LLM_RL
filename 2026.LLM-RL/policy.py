@@ -25,7 +25,7 @@ CPG_RAMP_START = 2.0
 CPG_RAMP_END = 3.0
 CPG_FREQ_START = 2.18
 CPG_FREQ_END = 2.25
-RESIDUAL_SCALE = 0.2
+RESIDUAL_SCALE = 0.3
 
 _dir = os.path.dirname(os.path.abspath(__file__))
 MODEL_PATH = os.path.join(_dir, "agent_utils", "model.pt")
