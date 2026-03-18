@@ -63,7 +63,7 @@ CPG_RAMP_START = 2.0       # frequency ramp start time
 CPG_RAMP_END = 3.0         # frequency ramp end time
 CPG_FREQ_START = 2.18      # initial frequency (Hz)
 CPG_FREQ_END = 2.25        # final frequency after ramp
-RESIDUAL_SCALE = 0.3       # NN residual scale (was 0.2 — give NN more freedom to improve gait)
+RESIDUAL_SCALE = 0.2       # NN residual scale (reverted from 0.3 — 0.3 hurt forward speed)
 
 # Observation and action dimensions
 # obs = time(1) + phase(2) + gyro(3) + accel(3) + jpos(8) + jvel(8) + contacts(4) + prev_action(8) = 37
