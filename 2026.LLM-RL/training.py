@@ -334,12 +334,12 @@ class DogEnv:
             up_z = 1.0 - 2.0 * (x*x + y*y)
             reward += 0.5 * max(up_z, 0.0)
 
-            # Forward velocity bonus — doubled from 0.5 to 1.0 for stronger forward signal
-            reward += 1.0 * max(vx, 0.0)
+            # Forward velocity bonus — increased to push for more speed
+            reward += 1.5 * max(vx, 0.0)
 
-            # Lateral drift penalty (increased to reduce 0.49m drift)
+            # Lateral drift penalty (strong — 0.76m drift at eval needs fixing)
             vy = self.data.qvel[1]
-            reward -= 0.5 * abs(vy)
+            reward -= 1.0 * abs(vy)
 
             # Gyro penalty: penalize body angular velocity to reduce wobble/falls
             gyro = self._read_sensor("imu_gyro")
@@ -965,7 +965,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=1.0*vx, drift=-0.5*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
+        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=1.5*vx, drift=-1.0*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
         "obs_includes": "time, phase, gyro, accel, jpos, jvel, contacts, prev_action",
     }
 
