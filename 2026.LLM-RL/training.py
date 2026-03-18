@@ -36,7 +36,7 @@ VALUE_COEF = 0.5            # value loss coefficient
 MAX_GRAD_NORM = 0.5         # gradient clipping
 BATCH_SIZE = 64             # minibatch size for PPO updates
 N_EPOCHS = 4                # PPO epochs per rollout batch
-N_EPISODES_PER_UPDATE = 6   # collect 6 episodes before each PPO update (more diverse batches)
+N_EPISODES_PER_UPDATE = 10  # collect 10 episodes before each PPO update (more robust gradients)
 
 # Log std bounds — raised floor to prevent entropy collapse
 LOG_STD_MIN = -1.5          # min std ~0.22 (was -2.0/0.14 — too restrictive)
