@@ -55,14 +55,14 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 # CPG (Central Pattern Generator) base gait parameters
 # These come from the best hand-tuned iterations (~1.14m forward distance)
-CPG_HIP_AMP = 0.30         # hip oscillation amplitude (increased for longer strides)
+CPG_HIP_AMP = 0.25         # hip oscillation amplitude
 CPG_KNEE_AMP = 0.20        # knee oscillation amplitude (at 2x hip frequency)
 CPG_KNEE_BIAS = -0.10      # knee offset for crouched stance push-off
 CPG_KNEE_PHASE = -np.pi/2  # knee phase offset relative to hip
 CPG_RAMP_START = 2.0       # frequency ramp start time
 CPG_RAMP_END = 3.0         # frequency ramp end time
 CPG_FREQ_START = 2.18      # initial frequency (Hz)
-CPG_FREQ_END = 2.50        # final frequency after ramp (faster stepping)
+CPG_FREQ_END = 2.25        # final frequency after ramp
 RESIDUAL_SCALE = 0.2       # NN residual scale (reverted from 0.3 — 0.3 hurt forward speed)
 
 # Observation and action dimensions
@@ -334,8 +334,8 @@ class DogEnv:
             up_z = 1.0 - 2.0 * (x*x + y*y)
             reward += 0.5 * max(up_z, 0.0)
 
-            # Forward velocity bonus — increased to push for more speed
-            reward += 1.5 * max(vx, 0.0)
+            # Forward velocity bonus — strong incentive (fall penalty keeps it safe)
+            reward += 2.0 * max(vx, 0.0)
 
             # Lateral drift penalty (strong — 0.76m drift at eval needs fixing)
             vy = self.data.qvel[1]
@@ -965,7 +965,7 @@ def train():
         "act_dim": ACT_DIM,
         "log_std_init": LOG_STD_INIT,
         "log_std_bounds": [LOG_STD_MIN, LOG_STD_MAX],
-        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=1.5*vx, drift=-1.0*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
+        "reward": "fell=-2.0, alive=1.0, height=3*z, upright=0.5, fwd=2.0*vx, drift=-1.0*vy, gyro=-0.05*(gx²+gy²), action=-0.005*a²",
         "obs_includes": "time, phase, gyro, accel, jpos, jvel, contacts, prev_action",
     }
 
