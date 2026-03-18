@@ -55,14 +55,14 @@ KNEE_MIN, KNEE_MAX = -1.498, -0.102
 
 # CPG (Central Pattern Generator) base gait parameters
 # These come from the best hand-tuned iterations (~1.14m forward distance)
-CPG_HIP_AMP = 0.25         # hip oscillation amplitude
+CPG_HIP_AMP = 0.30         # hip oscillation amplitude (increased for longer strides)
 CPG_KNEE_AMP = 0.20        # knee oscillation amplitude (at 2x hip frequency)
 CPG_KNEE_BIAS = -0.10      # knee offset for crouched stance push-off
 CPG_KNEE_PHASE = -np.pi/2  # knee phase offset relative to hip
 CPG_RAMP_START = 2.0       # frequency ramp start time
 CPG_RAMP_END = 3.0         # frequency ramp end time
 CPG_FREQ_START = 2.18      # initial frequency (Hz)
-CPG_FREQ_END = 2.25        # final frequency after ramp
+CPG_FREQ_END = 2.50        # final frequency after ramp (faster stepping)
 RESIDUAL_SCALE = 0.2       # NN residual scale (reverted from 0.3 — 0.3 hurt forward speed)
 
 # Observation and action dimensions

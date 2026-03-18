@@ -17,14 +17,14 @@ HIP_INIT = 0.30
 KNEE_INIT = -0.80
 
 # CPG parameters (must match training.py)
-CPG_HIP_AMP = 0.25
+CPG_HIP_AMP = 0.30
 CPG_KNEE_AMP = 0.20
 CPG_KNEE_BIAS = -0.10
 CPG_KNEE_PHASE = -np.pi / 2
 CPG_RAMP_START = 2.0
 CPG_RAMP_END = 3.0
 CPG_FREQ_START = 2.18
-CPG_FREQ_END = 2.25
+CPG_FREQ_END = 2.50
 RESIDUAL_SCALE = 0.2
 
 _dir = os.path.dirname(os.path.abspath(__file__))
